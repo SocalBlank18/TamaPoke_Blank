@@ -45,7 +45,11 @@ static const char *const STRINGS[LANG_COUNT][STR_COUNT] = {
     "%s: %s", "PARALISIS", "QUEMADURA", "VENENO", "DORMIDO", "CONGELADO", "CONFUSION",
     "Has ganado!", "Has perdido...",
     "%s saca a %s", "Adelante, %s!", "GIMNASIOS", "MEDALLAS %u/8", "ENTRENADOR", "VELOCIDAD +%u", "toca: cambiar avatar", "%u en total", "NORMAL", "DIFICIL",
- "ELEGIDOS %u/%u", "LUCHAR", "BLOQUEADO", "POKEMON", "%s derrotado!", "MEDALLA NUEVA!", "VOL %u", "CAJA %u/%u", "cambiar con %s: elige hueco", "CAJA", "TRAER", "solo con un huevo", "COMBATE LAN", "CREAR", "UNIRSE", "buscando...", "listo!", "version distinta", "crear o unirse", "rival: %u mons", "el rival se fue", "esperando al rival...", "OTRA VEZ", "HUIR", "de que region viene el huevo", "%s +%u", "ya no puede entrenar mas", "ELIGE TU REGION", "RETIRAR", "Retirarla ya?", "la siguiente evoluciona un dia mas tarde", "evoluciona un dia mas tarde",   "FALTA PACK", "SOLTAR", "se va para siempre", "AL EQUIPO", "no se unira a tu equipo", },
+ "ELEGIDOS %u/%u", "LUCHAR", "BLOQUEADO", "POKEMON", "%s derrotado!", "MEDALLA NUEVA!", "VOL %u", "CAJA %u/%u", "cambiar con %s: elige hueco", "CAJA", "TRAER", "solo con un huevo", "COMBATE LAN", "CREAR", "UNIRSE", "buscando...", "listo!", "version distinta", "crear o unirse", "rival: %u mons", "el rival se fue", "esperando al rival...", "OTRA VEZ", "HUIR", "de que region viene el huevo", "%s +%u", "ya no puede entrenar mas", "ELIGE TU REGION", "RETIRAR", "Retirarla ya?", "la siguiente evoluciona un dia mas tarde", "evoluciona un dia mas tarde",   "FALTA PACK", "SOLTAR", "se va para siempre", "AL EQUIPO", "no se unira a tu equipo",
+    "INTERCAMBIO", "TU", "toca para elegir", "esperando a %s", "%s dice que si!", "DESHACER", "guardando, no apagues", "%s es tuyo!", "intercambio cancelado",
+    "abrid los dos esta pantalla", "uno eligio combate", "a medias con %s", "TERMINAR", "ABANDONAR", "SEGURO?", "el suyo podria perderse", "equipo y caja vacios", "haz sitio en la caja",
+    "TORRE BATALLA", "TORRE", "lleva 3, todos a Lv.50", "record: %u victorias", "COMBATE %u", "%u victorias seguidas", "ahora: %s!", "fin: %u victorias", "nuevo record!", "EMPEZAR", "RETIRARSE",
+    "un %s salvaje!", "Aparecio un %s salvaje!", "POKE BALL", "Lanzas una Poke Ball!", "Oh no! Se escapo!", "Argh! Casi lo tenias!", "Atrapado! Ya tienes a %s!", "se une a tu equipo", "va a tu caja", "no hay sitio en la caja", "el %s salvaje se debilito", "SALVAJES", "CRIAR", "ahora no se puede", "cuida antes a tu Pokemon", },
   // ---------------- EN ----------------
   {
     "Evolving!", "Yum yum!", "It likes it!", "It's hungry!", "Needs a bath!",
@@ -85,7 +89,11 @@ static const char *const STRINGS[LANG_COUNT][STR_COUNT] = {
     "You win!", "You lost...",
     "%s sends out %s", "Go, %s!", "GYMS", "BADGES %u/8", "TRAINER",
  "SPEED +%u", "tap: change avatar", "%u earned in all", "EASY", "HARD", "CHOSEN %u/%u", "FIGHT", "LOCKED", "POKEMON", "%s defeated!", "NEW BADGE!", "VOL %u", "BOX %u/%u", "swap with %s: pick a slot", "BOX", "BRING BACK", "only while an egg waits", "LAN BATTLE", "HOST", "JOIN", "searching...", "ready!", "different version", "host or join", "rival: %u mons", "the rival left", "waiting for the rival...", "AGAIN", "RUN", "where this egg comes from", "%s +%u", "trained as far as it can go", "CHOOSE A REGION", "RETIRE", "Retire it early?", "the next one evolves a day later", "evolves a day later",
-   "NEEDS PACK", "RELEASE", "gone for good", "TO PARTY", "it will not join your party", },
+   "NEEDS PACK", "RELEASE", "gone for good", "TO PARTY", "it will not join your party",
+    "TRADE", "YOU", "tap to choose", "waiting for %s", "%s says yes!", "TAKE BACK", "saving, keep it on", "%s is yours now!", "trade cancelled",
+    "both open this screen", "one of you chose battle", "unfinished with %s", "FINISH IT", "GIVE UP", "SURE?", "theirs could be lost", "party and box are empty", "make room in your box",
+    "BATTLE TOWER", "TOWER", "bring 3, all at Lv.50", "best: %u wins", "BATTLE %u", "%u wins in a row", "next up: %s!", "run over: %u wins", "new record!", "START", "QUIT",
+    "a wild %s!", "A wild %s appeared!", "POKE BALL", "You threw a Poke Ball!", "Oh no! It broke free!", "Argh! Almost had it!", "Gotcha! %s was caught!", "it joined your party", "it went to your box", "no room in your box", "the wild %s fainted", "WILD", "RAISE", "not right now", "look after yours first", },
   // ---------------- FR ----------------
   {
     "Il evolue!", "Miam miam!", "Il aime ca!", "Il a faim!", "Besoin d'un bain!",
@@ -124,7 +132,11 @@ static const char *const STRINGS[LANG_COUNT][STR_COUNT] = {
     "%s: %s", "PARALYSIE", "BRULURE", "POISON", "ENDORMI", "GELE", "CONFUSION",
     "Gagne!", "Perdu...",
     "%s envoie %s", "Vas-y, %s!", "ARENES", "BADGES %u/8", "DRESSEUR", "VITESSE +%u", "touche: changer d'avatar", "%u au total", "NORMAL", "DIFFICILE", "CHOISIS %u/%u", "COMBATTRE", "VERROUILLE", "POKEMON", "%s vaincu!", "NOUVEAU BADGE!", "VOL %u", "BOITE %u/%u", "echanger avec %s: choisis", "BOITE", "RAMENER", "seulement avec un oeuf", "COMBAT LAN", "CREER", "REJOINDRE", "recherche...", "pret!", "version differente", "creer ou rejoindre", "rival: %u mons", "le rival est parti", "en attente du rival...", "ENCORE", "FUIR", "d ou vient cet oeuf", "%s +%u", "ne peut plus progresser", "CHOISIS TA REGION", "RETIRER", "Retirer maintenant?", "le suivant evolue un jour plus tard", "evolue un jour plus tard",
-   "PACK REQUIS", "RELACHER", "parti pour de bon", "A L EQUIPE", "ne rejoindra pas l equipe", },
+   "PACK REQUIS", "RELACHER", "parti pour de bon", "A L EQUIPE", "ne rejoindra pas l equipe",
+    "ECHANGE", "TOI", "touche pour choisir", "en attente de %s", "%s dit oui!", "ANNULER", "sauvegarde, n'eteins pas", "%s est a toi!", "echange annule",
+    "ouvrez tous deux cet ecran", "l'un a choisi combat", "inacheve avec %s", "TERMINER", "ABANDONNER", "SUR?", "le sien peut se perdre", "equipe et boite vides", "fais de la place en boite",
+    "TOUR DE COMBAT", "TOUR", "3 Pokemon, tous Lv.50", "record: %u victoires", "COMBAT %u", "%u victoires de suite", "prochain: %s!", "fin: %u victoires", "nouveau record!", "COMMENCER", "ABANDONNER",
+    "un %s sauvage!", "Un %s sauvage apparait!", "POKE BALL", "Tu lances une Poke Ball!", "Oh non! Il s'est libere!", "Argh! Presque!", "Gotcha! %s est attrape!", "il rejoint ton equipe", "il va dans ta boite", "plus de place en boite", "le %s sauvage est K.O.", "SAUVAGES", "ELEVER", "pas maintenant", "occupe-toi du tien d'abord", },
   // ---------------- DE ----------------
   {
     "Entwickelt sich!", "Mampf mampf!", "Gefaellt ihm!", "Hat Hunger!", "Braucht ein Bad!",
@@ -163,7 +175,11 @@ static const char *const STRINGS[LANG_COUNT][STR_COUNT] = {
     "%s: %s", "PARALYSE", "VERBRANNT", "VERGIFTET", "SCHLAEFT", "GEFROREN", "VERWIRRT",
     "Gewonnen!", "Verloren...",
     "%s schickt %s", "Los, %s!", "ARENEN", "ORDEN %u/8", "TRAINER", "TEMPO +%u", "tippen: Avatar wechseln", "%u insgesamt", "NORMAL", "SCHWER", "GEWAEHLT %u/%u", "KAEMPFEN", "GESPERRT", "POKEMON", "%s besiegt!", "NEUER ORDEN!", "LAUT %u", "BOX %u/%u", "mit %s tauschen: waehle", "BOX", "ZURUECK", "nur mit einem Ei", "LAN KAMPF", "HOSTEN", "BEITRETEN", "suche...", "bereit!", "andere Version", "hosten oder beitreten", "Gegner: %u", "der Gegner ist weg", "warte auf den Gegner...", "NOCHMAL", "FLUCHT", "woher dieses Ei kommt", "%s +%u", "kann nicht weiter trainieren", "WAEHLE DEINE REGION", "VERABSCHIEDEN", "Jetzt verabschieden?", "das naechste entwickelt sich einen Tag spaeter", "entwickelt sich einen Tag spaeter",
-   "PACK FEHLT", "FREILASSEN", "fuer immer weg", "INS TEAM", "kommt nicht ins team", },
+   "PACK FEHLT", "FREILASSEN", "fuer immer weg", "INS TEAM", "kommt nicht ins team",
+    "TAUSCH", "DU", "tippen zum waehlen", "warte auf %s", "%s sagt ja!", "ZURUECK", "speichert, anlassen", "%s gehoert jetzt dir!", "Tausch abgebrochen",
+    "beide diesen Schirm oeffnen", "einer waehlte Kampf", "unfertig mit %s", "BEENDEN", "AUFGEBEN", "SICHER?", "ihres kann verloren gehen", "Team und Box sind leer", "mach Platz in der Box",
+    "DUELLTURM", "TURM", "3 mitnehmen, alle Lv.50", "Rekord: %u Siege", "KAMPF %u", "%u Siege in Folge", "jetzt: %s!", "Ende: %u Siege", "neuer Rekord!", "STARTEN", "AUFHOEREN",
+    "ein wildes %s!", "Ein wildes %s erscheint!", "POKE BALL", "Du wirfst einen Pokeball!", "Oh nein! Es ist frei!", "Argh! Fast!", "Geschafft! %s gefangen!", "es kommt in dein Team", "es kommt in die Box", "kein Platz in der Box", "das wilde %s ist besiegt", "WILDE", "AUFZIEHEN", "gerade nicht", "kuemmere dich erst um deins", },
   // ---------------- IT ----------------
   {
     "Si evolve!", "Gnam gnam!", "Gli piace!", "Ha fame!", "Vuole un bagno!",
@@ -202,7 +218,11 @@ static const char *const STRINGS[LANG_COUNT][STR_COUNT] = {
     "%s: %s", "PARALISI", "SCOTTATURA", "VELENO", "ADDORMENTATO", "CONGELATO", "CONFUSIONE",
     "Hai vinto!", "Hai perso...",
     "%s manda %s", "Vai, %s!", "PALESTRE", "MEDAGLIE %u/8", "ALLENATORE", "VELOCITA +%u", "tocca: cambia avatar", "%u in totale", "NORMALE", "DIFFICILE", "SCELTI %u/%u", "LOTTA", "BLOCCATO", "POKEMON", "%s sconfitto!", "NUOVA MEDAGLIA!", "VOL %u", "BOX %u/%u", "scambia con %s: scegli", "BOX", "RIPORTA", "solo con un uovo", "LOTTA LAN", "CREA", "ENTRA", "ricerca...", "pronto!", "versione diversa", "crea o entra", "rivale: %u mons", "il rivale se n' e andato", "in attesa del rivale...", "ANCORA", "FUGGI", "da quale regione viene l uovo", "%s +%u", "non puo allenarsi oltre", "SCEGLI LA REGIONE", "RITIRARE", "Ritirarla adesso?", "il prossimo evolve un giorno dopo", "evolve un giorno dopo",
-   "MANCA PACK", "LIBERA", "via per sempre", "AL GRUPPO", "non entrera nel gruppo", },
+   "MANCA PACK", "LIBERA", "via per sempre", "AL GRUPPO", "non entrera nel gruppo",
+    "SCAMBIO", "TU", "tocca per scegliere", "in attesa di %s", "%s dice di si!", "ANNULLA", "salvataggio, non spegnere", "%s e' tuo!", "scambio annullato",
+    "aprite entrambi lo schermo", "uno ha scelto lotta", "in sospeso con %s", "COMPLETA", "RINUNCIA", "SICURO?", "il suo potrebbe perdersi", "squadra e box vuoti", "fai spazio nel box",
+    "TORRE LOTTA", "TORRE", "porta 3, tutti Lv.50", "record: %u vittorie", "LOTTA %u", "%u vittorie di fila", "ora: %s!", "fine: %u vittorie", "nuovo record!", "INIZIA", "RITIRATI",
+    "un %s selvatico!", "Appare un %s selvatico!", "POKE BALL", "Lanci una Poke Ball!", "Oh no! Si e liberato!", "Argh! Quasi!", "Preso! %s e' tuo!", "entra nella squadra", "va nel box", "box pieno", "il %s selvatico e' KO", "SELVATICI", "ALLEVA", "non ora", "prima cura il tuo", },
   // ---------------- PT ----------------
   {
     "Evoluindo!", "Nham nham!", "Ele gosta!", "Esta com fome!", "Precisa de banho!",
@@ -241,7 +261,11 @@ static const char *const STRINGS[LANG_COUNT][STR_COUNT] = {
     "%s: %s", "PARALISIA", "QUEIMADURA", "VENENO", "A DORMIR", "CONGELADO", "CONFUSAO",
     "Ganhaste!", "Perdeste...",
     "%s envia %s", "Vai, %s!", "GINASIOS", "MEDALHAS %u/8", "TREINADOR", "VELOCIDADE +%u", "toca: mudar avatar", "%u no total", "NORMAL", "DIFICIL", "ESCOLHIDOS %u/%u", "LUTAR", "BLOQUEADO", "POKEMON", "%s derrotado!", "NOVA MEDALHA!", "VOL %u", "CAIXA %u/%u", "trocar com %s: escolhe", "CAIXA", "TRAZER", "so com um ovo", "COMBATE LAN", "CRIAR", "ENTRAR", "a procurar...", "pronto!", "versao diferente", "criar ou entrar", "rival: %u mons", "o rival saiu", "a esperar pelo rival...", "OUTRA VEZ", "FUGIR", "de que regiao vem o ovo", "%s +%u", "ja nao pode treinar mais", "ESCOLHE A REGIAO", "REFORMAR", "Reformar agora?", "o proximo evolui um dia depois", "evolui um dia depois",
-   "FALTA PACK", "SOLTAR", "vai para sempre", "A EQUIPA", "nao entrara na equipa", },
+   "FALTA PACK", "SOLTAR", "vai para sempre", "A EQUIPA", "nao entrara na equipa",
+    "TROCA", "TU", "toca para escolher", "a espera de %s", "%s diz que sim!", "DESFAZER", "a guardar, nao desligues", "%s e teu!", "troca cancelada",
+    "abram os dois este ecra", "um escolheu combate", "por acabar com %s", "TERMINAR", "DESISTIR", "CERTEZA?", "o deles pode perder-se", "equipa e caixa vazias", "arranja espaco na caixa",
+    "TORRE BATALHA", "TORRE", "leva 3, todos Lv.50", "recorde: %u vitorias", "BATALHA %u", "%u vitorias seguidas", "agora: %s!", "fim: %u vitorias", "novo recorde!", "COMECAR", "DESISTIR",
+    "um %s selvagem!", "Apareceu um %s selvagem!", "POKE BALL", "Lancaste uma Poke Ball!", "Oh nao! Escapou!", "Argh! Quase!", "Apanhado! %s e teu!", "junta-se a equipa", "vai para a caixa", "sem espaco na caixa", "o %s selvagem desmaiou", "SELVAGENS", "CRIAR", "agora nao", "cuida primeiro do teu", },
 };
 
 // Nombres de medalla en sus tres longitudes [idioma][medalla].

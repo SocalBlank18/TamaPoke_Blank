@@ -3,7 +3,7 @@
 [![Flash in browser](https://img.shields.io/badge/flash-in%20browser-FF6B00?logo=googlechrome&logoColor=white)](https://dylanpdao.github.io/TamaPoke/web/)
 [![MakerWorld](https://img.shields.io/badge/MakerWorld-3D%20case-00AE42?logo=bambulab&logoColor=white)](https://makerworld.com/es/models/2937822-tamapoke-a-pokemon-pokeball-tamagotchi)
 ![Board](https://img.shields.io/badge/board-ESP32--S3%20round%20AMOLED-E7352C?logo=espressif&logoColor=white)
-![Firmware](https://img.shields.io/badge/firmware-v3.11-8A2BE2)
+![Firmware](https://img.shields.io/badge/firmware-v3.17-8A2BE2)
 ![Code](https://img.shields.io/badge/code-MIT-blue)
 ![Languages](https://img.shields.io/badge/languages-6-FFCB05)
 [![Stars](https://img.shields.io/github/stars/DylanPDao/TamaPoke?style=flat&logo=github&color=yellow)](https://github.com/DylanPDao/TamaPoke/stargazers)
@@ -209,6 +209,70 @@ brings ELECTIVIRE, MAGMORTAR and RHYPERIOR waiting on exactly the same thing.
   Sylveon is to raise an Eevee. A branch is offered only if that region's
   sprite pack is on the card, so evolving can never hand you a creature the
   device cannot draw.
+
+### Wild Pokemon
+Tap your pet's name to open the menu, then **WILD**. You get **5 a day**; the
+row shows how many are left (WILD 3/5) and greys out at 0. The count is saved,
+so restarting doesn't refill it, and it resets with the date on the clock.
+
+- A wild Pokemon appears and you battle it with your whole party.
+- **POKE BALL** sits next to FIGHT. Lower HP, and especially sleep or freeze,
+  make a catch likelier; rarer Pokemon are harder. A miss costs your turn.
+- Caught Pokemon keep their level, IVs and moves, go to your **party**, or the
+  **box** if the party is full, and count for your Pokedex. With both full you
+  can't throw.
+- Who turns up: anything an egg could be, evolved forms once they're past the
+  level they evolve at, and about one legendary in a hundred, a few levels
+  below your pet. Ghost and Dark types are likelier at night; about 1 in 128 is
+  shiny. Only regions whose sprites are on the SD card.
+- Running away still uses that encounter. Knocking it out gives your pet a
+  little training.
+- `WILD` over the serial console starts one without using up today's five.
+
+### Battle Tower
+Swipe left from the main screen and tap **TOWER** under the regions.
+
+- Pick **three**. Anyone above **Lv.50** fights at Lv.50; the team is fixed for the run.
+- Fight trainers back to back, healed between fights, until you lose or **QUIT**.
+- Opponents are three fully evolved, non-legendary Pokemon at Lv.50. They get
+  better IVs every battle, and from battle 8 they pick moves like hard-mode leaders.
+- Every **7th** battle is a region's **Champion** with their last three.
+- Wins train your raised pet if it is in the team. Your best run is saved.
+- Leaving the screen keeps the run; running away from a fight or restarting ends it.
+- Opponents come from regions whose sprites are on the SD card.
+
+### Trading
+Two devices, side by side. On both: swipe left from the main screen, tap
+**LAN BATTLE**, then **TRADE**. There is no host to pick.
+
+- Only creatures in your **party or box** can be traded, never the one you are
+  raising. Tap your side of the table to choose one.
+- Both of you press **TRADE**. Your yes is for that exact pair: if either
+  creature is changed, it stops counting.
+- What arrives keeps its nickname, level, IVs, training, moves, medals and shiny
+  colour, takes the slot yours left, and counts for your Pokedex.
+- Trading does not evolve anything. *Trade-style* evolutions still happen by level.
+- If the connection or a battery dies halfway, nothing is lost. The device that
+  is left unsure says so next time you open TRADE: meet the **same** device again
+  and it settles itself. GIVE UP keeps yours, at the risk that theirs is lost.
+- Both devices need the same firmware version.
+
+### Raising someone else
+Any Pokemon in your party or box can become the one you raise, and the one you
+had takes its place.
+
+- Swipe right for the party, tap a Pokemon, tap **RAISE**. In the box the button
+  is **TO PARTY** while the party has room and **RAISE** once it's full.
+- The one you swap in **keeps growing**: it ages, levels, trains and can evolve
+  from the level it had. The one you swap out is stored at its current level and
+  carries on growing whenever you swap it back in.
+- Your **care stays with you**: the four bars, slip-ups and evolution delays
+  don't change, so a swap can't wipe out neglect. **Bond**, the favourite berry
+  and any "keep form" / "stay together" choice belong to each Pokemon and start
+  fresh.
+- Not possible while it's an egg, during a farewell or evolution, or when your
+  pet is about to run away (look after it first).
+- A companion brought back with BRING BACK starts growing again if you swap it.
 
 ### Your party
 - A **farewell** or a **release** doesn't end the relationship any more — the creature
@@ -675,9 +739,7 @@ To test fast: lower `PET_TICK_MS`, `MINUTES_PER_LEVEL` and `FAREWELL_AGE_MIN` in
 
 ## Roadmap
 
-- **Wild encounters / battle** — designed (see project memory): resolution by
-  ATK/DEF/SPD with PMD Attack/Hurt animations, trainer rank as endgame. Style
-  still to pick (auto / timing / turn-based).
+- ~~**Wild encounters**~~ — done in v3.15, from the menu with 5 a day since v3.16; see *Wild Pokemon* above.
 - **Soak test** 24–48 h (instrumentation ready: `HEALTH` command/heartbeat).
 
 *(Done: 3D-printed case [published on MakerWorld](https://makerworld.com/es/models/2937822-tamapoke-a-pokemon-pokeball-tamagotchi); repo public with the browser installer + one-click sprite bundle.)*

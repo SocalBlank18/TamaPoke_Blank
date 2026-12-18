@@ -156,6 +156,13 @@ extern bool gShowAllAvatars;
 #define PICK_LAN 0xFF
 uint8_t squadCap(uint8_t, bool);
 #include "link.h"
+#include "trade.h"
+#include "tower.h"
+#include "wild.h"
+extern Wild wildCur; void startWildBattle(bool); extern uint8_t btlMsgCount; extern bool btlOver; extern bool menuOpen;
+extern bool towerOpen, towerRun, towerRecord; extern uint16_t towerWins; extern uint8_t towerNote, towerGain, towerGainWhich, towerTeamN, pickTrainer; extern TowerFoe towerNext; extern Combatant towerTeam[];
+void startTowerBattle();
+extern bool tradeOpen, tradePick, tradeGot; extern uint32_t tradeKeepUntil;
 extern Link lan;
 void startLinkBattle();
 extern uint8_t playerPage;
@@ -277,6 +284,68 @@ static int shotMode(const char *screen, const char *out, int lvl, int iv, int de
     pickTrainer = PICK_LAN; pickHard = false; pickPage = 0;
     pickDefault(squadCap(PICK_LAN, false));
     pickOpen = true;
+  }
+  else if (!strcmp(screen, "swapsheet") || !strcmp(screen, "swapbox")) {
+    pet.dbgHatchAs(4, false); pet.ageMinutes = 19 * MINUTES_PER_LEVEL; pet.relearnFromLevel();
+    PartyMon m; m.dex = 25; m.level = 30; m.ivAtk = m.ivDef = m.ivSpe = m.ivHp = 20;
+    snprintf(m.nick, sizeof(m.nick), "VOLT"); m.moves[0] = 33; m.moves[1] = 16;
+    extern uint8_t partyDetail, boxDetail; extern bool boxOpen;
+    if (!strcmp(screen, "swapsheet")) { party.replaceAt(0, m); partyOpen = true; partyDetail = 1; }
+    else { for (int i = 0; i < PARTY_SLOTS; i++) { PartyMon f = m; f.dex = 10 + i; f.nick[0] = 0; party.replaceAt(i, f); }
+           party.box[0] = m; party.boxSave(); partyOpen = true; boxOpen = true; boxDetail = 1; }
+  }
+  else if (!strncmp(screen, "wild", 4)) {
+    const char *w = screen + 4;
+    pet.sleeping = false;
+    if (!strcmp(w, "")) { pet.spendWild(); pet.spendWild(); menuOpen = true; }
+    else { startWildBattle(true); if (!strcmp(w, "menu")) btlMsgCount = 0; }
+  }
+  else if (!strncmp(screen, "tower", 5)) {
+    const char *w = screen + 5;
+    pet.towerBest = 23;
+    static const int t[] = {9, 25, 143};
+    for (int i = 0; i < 3; i++) { PartyMon m; m.dex = t[i]; m.level = 50; m.ivAtk=m.ivDef=m.ivSpe=m.ivHp=25;
+      party.replaceAt(i, m); combatantFromParty(towerTeam[i], m); }
+    towerTeamN = 3;
+    if (!strcmp(w, "gyms")) { gymOpen = true; gymPick = true; }
+    else if (!strcmp(w, "over")) { towerOpen = true; towerNote = 2; towerWins = 12; }
+    else if (!strcmp(w, "pick")) { pickTrainer = 0xFE; pickDefault(3); pickOpen = true; }
+    else if (!strcmp(w, "")) { towerOpen = true; }
+    else {
+      towerOpen = true; towerRun = true; towerWins = 6; towerNote = 1;
+      towerGain = 3; towerGainWhich = 0;
+      towerFoe(7, towerNext);
+      if (!strcmp(w, "rec")) { towerRecord = true; towerWins = 23; towerFoe(24, towerNext); }
+      if (!strcmp(w, "fight")) startTowerBattle();
+    }
+  }
+  else if (!strncmp(screen, "trade", 5)) {
+    // No radio: the other device is a second Trade, fed by hand.
+    static const int f[]={9,25,143,94,131,3};
+    for(int i=0;i<6;i++){ PartyMon m; m.dex=f[i]; m.level=40+i*5;
+      m.ivAtk=m.ivDef=m.ivSpe=m.ivHp=25; if(i==1){snprintf(m.nick,sizeof(m.nick),"SPARKY");m.shiny=1;}
+      party.replaceAt(i,m); party.box[i]=m; }
+    const char *w = screen + 5;
+    tradeOpen = true;
+    if (!strcmp(w, "hang")) {
+      trade.j.state = TJ_PREPARED; trade.j.mine = party.slots[1]; trade.j.theirs = party.slots[4];
+      snprintf(trade.j.peer, sizeof(trade.j.peer), "MISTY"); lan.state = LINK_OFF;
+      tradeKeepUntil = millis() + 4000;
+    } else if (!strcmp(w, "got")) { tradeGot = true; trade.got = party.slots[1]; }
+    else if (!strcmp(w, "wait")) { lan.beginTrade("ASH"); lan.state = LINK_HANDSHAKE; }
+    else if (!strcmp(w, "mode")) { lan.beginTrade("ASH"); lan.state = LINK_REFUSED; lan.wrongMode = true; }
+    else {
+      lan.beginTrade("ASH"); lan.state = LINK_READY;
+      trade.begin(true);
+      TradePkt p; memset((void *)&p, 0, sizeof(p));
+      p.sess = 7; p.seq = 1; p.dev = 99; p.nonce = 5;
+      if (strcmp(w, "empty")) { p.hasOffer = 1; p.mon = party.slots[4]; }
+      trade.onPacket((const uint8_t *)&p, sizeof(p), "MISTY");
+      if (strcmp(w, "empty")) trade.offer(1);
+      if (!strcmp(w, "yes")) { p.seq = 2; p.accept = trade.tid(); trade.onPacket((const uint8_t *)&p, sizeof(p), "MISTY"); }
+      if (!strcmp(w, "mine")) trade.accept();
+      if (!strcmp(w, "pick")) tradePick = true;
+    }
   }
   else if (!strcmp(screen, "lanlost")) { lanOpen = true; lan.begin(true,"D"); lan.state = LINK_LOST; }
   else if (!strcmp(screen, "lanready") || !strcmp(screen, "lanbattle") ||

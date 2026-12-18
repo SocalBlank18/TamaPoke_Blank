@@ -1,4 +1,5 @@
 #include "linknow.h"
+#include "trade.h"
 #include <Arduino.h>
 #include <WiFi.h>
 #include <esp_now.h>
@@ -30,7 +31,11 @@ static const uint8_t BROADCAST[6] = { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };
 // that reads it, and calling back into the protocol would mean sending from
 // inside the receive callback, which is exactly what ESP-IDF asks you not to do.
 #define RING_SLOTS 8
-#define RING_SLOT_BYTES (sizeof(LinkMon) + 16)
+// Sized for the biggest packet there is, which is a trade, not a creature: a
+// frame that does not fit is dropped without a word.
+#define RING_SLOT_BYTES (sizeof(TradePkt) + 16)
+static_assert(sizeof(TradePkt) >= sizeof(LinkMon) && sizeof(TradePkt) >= sizeof(LinkResult),
+              "the ring must hold every kind of packet");
 struct RingSlot { uint8_t len; uint8_t buf[RING_SLOT_BYTES]; };
 static RingSlot gRing[RING_SLOTS];
 static volatile uint8_t gHead = 0, gTail = 0;   // producer: ISR-ish; consumer: loop

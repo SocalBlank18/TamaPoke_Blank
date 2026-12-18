@@ -1,4 +1,6 @@
 #pragma once
+
+#define WILD_PER_DAY 5   // wild encounters a day, from the menu
 #include <Arduino.h>
 #include <Preferences.h>
 #include "dex.h"
@@ -128,6 +130,15 @@ public:
   uint16_t medals = 0, totalMedals = 0;
   uint16_t newMedal = 0;   // recien conseguida(s), para celebrar
   uint16_t lastMilestone = 0;  // hito de racha ya celebrado
+  // Wild encounters: WILD_PER_DAY a day, from WILD in the menu. The day is the RTC's;
+  // with no clock set it falls back to days since boot.
+  uint32_t wildDay = 0;
+  uint8_t wildUsed = 0;
+  uint8_t wildLeft() const;
+  bool spendWild();                // false if none are left today
+  uint32_t wildToday() const;
+  uint16_t towerBest = 0;  // the most Battle Tower wins in one run
+  void recordTower(uint16_t wins);   // keeps the best, saves only if it moved
   uint16_t gameHi = 0;     // record del minijuego (del jugador)
   uint16_t strHi = 0;      // record de golpes al saco
 
@@ -197,6 +208,15 @@ public:
   // level() working untouched rather than needing a second source of truth.
   bool frozen = false;
   void reviveFrom(const PartyMon &m);
+  // Swapping who you raise. The pet you have now goes into the party or box
+  // slot the other one leaves, at its current level, and the other one takes
+  // over and keeps growing. What belongs to YOU stays put -- the bars, slip-ups,
+  // evolution penalties, sleep -- so a swap can never wash away neglect.
+  // What belongs to the creature (bond, its berry, its declined offers) goes
+  // with it and comes back fresh.
+  bool canSwap() const;
+  PartyMon asPartyMon() const;
+  PartyMon swapWith(const PartyMon &in);   // returns the one that left
 
   // The player's own name, alongside the badges and the streak: it belongs to
   // whoever is playing, not to the creature, so newEgg() must never clear it.
@@ -223,6 +243,10 @@ public:
     for (uint16_t d = lo; d <= hi && d <= DEX_COUNT; d++) if (isRegistered(d)) n++;
     return n;
   }
+
+  // A creature that came from somebody else still counts as seen. Not
+  // registerSpecies(): that reads the LIVE pet's shininess.
+  void registerTraded(int16_t dex, bool isShiny);
 
   uint8_t avatar = 0;       // which player sprite, 0..3
   // Kanto's ladder, under the keys it has always used. Johto and Hoenn live in

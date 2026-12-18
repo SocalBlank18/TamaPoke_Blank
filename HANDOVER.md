@@ -109,6 +109,18 @@ already in (`('SINNOH', 387, 493, [387, 390, 393])`).
 
 ## 3. Not started
 
+- **Swapping who you raise.** DONE (v3.17). `Pet::swapWith` / `canSwap`; RAISE on
+  the party sheet, and on the box sheet once the party is full. Care is the
+  player's and stays; bond and declined offers are the creature's. `swap_test`.
+
+- **Wild encounters and catching.** DONE (v3.15). `wild.cpp` decides who visits and
+  the catch odds. v3.16: WILD in the menu (row 2 of 6), five a day, saved as
+  `wday`/`wused`. `wild_test` and `wildui_test`; serial `WILD` starts one free.
+
+- **Battle Tower.** DONE (v3.14). `tower.cpp` picks opponents, the run lives in
+  the sketch beside the other battles; `tower_test` and `towerui_test` cover it.
+  Only the record (`"twrb"`) is saved: a restart ends a run on purpose.
+
 - ~~**Phase 2 — region gating.**~~ **DONE** (`05a28cb`) — see §7.
 - ~~**Sinnoh sprites**~~ **DONE** (`6987c83`) — all 214 files packed, every
   region 100%, `thumbs.bin` regenerated at 493, installer shipping v3.3.
@@ -127,9 +139,9 @@ already in (`('SINNOH', 387, 493, [387, 390, 393])`).
   **The gym chooser now needs TWO pages** (4 ladders, 3 rows a page), so Sinnoh
   sits on page 2 -- `swipe_test` drives that mode specifically, because the
   dexpick case runs in a different mode and does not speak for it.
-- **Trading.** Discussed, not started. `linkMonFrom`/`linkMonTo` already
-  serialise a creature both ways, so the exchange is cheap; the hard part is
-  atomicity (both sides commit or neither). **Do the radio bring-up first** —
+- **Trading.** WRITTEN (v3.13), radio never run. `trade.cpp` is a two-phase
+  commit with a journal in NVS (`"trade"`); `trade_test` pulls the plug at every
+  flash write on both boards and counts the creatures afterwards. **Do the radio bring-up first** —
   `linknow.cpp` has never executed on hardware, and building trading on an
   unproven transport means debugging two unknowns at once.
 

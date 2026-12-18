@@ -282,6 +282,56 @@ void Pet::reviveFrom(const PartyMon &m) {
   save();
 }
 
+PartyMon Pet::asPartyMon() const {
+  PartyMon m;
+  if (isEgg()) return m;
+  m.dex = speciesId;
+  m.level = level();
+  m.medals = medals;
+  m.ivAtk = ivAtk; m.ivDef = ivDef; m.ivSpe = ivSpe; m.ivHp = ivHp;
+  m.trAtk = trAtk; m.trDef = trDef; m.trSpe = trSpe;
+  m.shiny = shiny ? 1 : 0;
+  for (int i = 0; i < MOVE_SLOTS; i++) m.moves[i] = moves[i];
+  strncpy(m.nick, nick, sizeof(m.nick) - 1);
+  m.nick[sizeof(m.nick) - 1] = 0;
+  return m;
+}
+
+// Not mid-anything, and not on the brink of running away: swapping must not be
+// the way out of a runaway.
+bool Pet::canSwap() const {
+  return !isEgg() && !starterPick && ceremony == CER_NONE && !evolving() &&
+         !canRunawayNow();
+}
+
+PartyMon Pet::swapWith(const PartyMon &in) {
+  PartyMon out = asPartyMon();
+  if (in.empty() || !canSwap()) return PartyMon();
+  speciesId = in.dex;
+  prevSpeciesId = -1;
+  shiny = in.shiny != 0;
+  ivAtk = in.ivAtk; ivDef = in.ivDef; ivSpe = in.ivSpe; ivHp = in.ivHp;
+  trAtk = in.trAtk; trDef = in.trDef; trSpe = in.trSpe;
+  for (int i = 0; i < MOVE_SLOTS; i++) moves[i] = in.moves[i];
+  ageMinutes = (uint32_t)(in.level ? in.level - 1 : 0) * MINUTES_PER_LEVEL;
+  lastLearnLevel = level();      // do not replay every move gate it already passed
+  learnQCount = 0;
+  medals = in.medals;
+  strncpy(nick, in.nick, sizeof(nick) - 1);
+  nick[sizeof(nick) - 1] = 0;
+  // the creature's own
+  bond = 0;
+  berryKnown = false;
+  evoDeclinedLv = 0;
+  farDeclinedAge = 0;
+  eatUntil = heartUntil = evolveUntil = 0;
+  // and it grows: a companion brought back with BRING BACK stops being one
+  frozen = false;
+  registerSpecies(speciesId);
+  save();
+  return out;
+}
+
 void Pet::snapshotForParty() {
   endedKind = CER_NONE;
   if (isEgg()) return;
@@ -509,6 +559,46 @@ void Pet::registerSpecies(int16_t dex) {
   if (dex < 1 || dex > DEX_COUNT) return;
   dexReg[(dex - 1) >> 3] |= (1 << ((dex - 1) & 7));
   if (shiny) dexShinyReg[(dex - 1) >> 3] |= (1 << ((dex - 1) & 7));
+}
+
+uint32_t Pet::wildToday() const {
+  uint32_t d = today();
+  if (d) return d;
+  // No clock set: count whole days of uptime from the day last used, so a
+  // restart never refills them (it only restarts the wait). Setting the clock
+  // later takes over, which counts as a new day once.
+  static uint32_t base = 0;
+  static bool got = false;
+  if (!got) { base = wildDay ? wildDay : 1; got = true; }
+  return base + millis() / 86400000UL;
+}
+
+uint8_t Pet::wildLeft() const {
+  if (wildDay != wildToday()) return WILD_PER_DAY;   // a new day
+  return wildUsed >= WILD_PER_DAY ? 0 : WILD_PER_DAY - wildUsed;
+}
+
+bool Pet::spendWild() {
+  uint32_t d = wildToday();
+  if (wildDay != d) { wildDay = d; wildUsed = 0; }
+  if (wildUsed >= WILD_PER_DAY) return false;
+  wildUsed++;
+  save();
+  return true;
+}
+
+void Pet::recordTower(uint16_t wins) {
+  if (wins <= towerBest) return;
+  towerBest = wins;
+  save();
+}
+
+void Pet::registerTraded(int16_t dex, bool isShiny) {
+  if (dex < 1 || dex > DEX_COUNT) return;
+  uint8_t bit = 1 << ((dex - 1) & 7);
+  dexReg[(dex - 1) >> 3] |= bit;
+  if (isShiny) dexShinyReg[(dex - 1) >> 3] |= bit;
+  save();
 }
 
 // la racha y el vinculo mejoran el sorteo del huevo (0..~14)
@@ -1300,6 +1390,9 @@ void Pet::save() {
   prefs.putUShort("tmedal", totalMedals);
   prefs.putUShort("mstone", lastMilestone);
   prefs.putUShort("ghi", gameHi);
+  prefs.putUShort("twrb", towerBest);
+  prefs.putUInt("wday", wildDay);
+  prefs.putUChar("wused", wildUsed);
   prefs.putUShort("shi", strHi);
   prefs.putUShort("qhi", spdHi);
   prefs.putString("nick", nick);
@@ -1366,6 +1459,9 @@ void Pet::load() {
   totalMedals = prefs.getUShort("tmedal", 0);
   lastMilestone = prefs.getUShort("mstone", 0);
   gameHi = prefs.getUShort("ghi", 0);
+  towerBest = prefs.getUShort("twrb", 0);
+  wildDay = prefs.getUInt("wday", 0);
+  wildUsed = prefs.getUChar("wused", 0);
   strHi = prefs.getUShort("shi", 0);
   spdHi = prefs.getUShort("qhi", 0);
   prefs.getString("nick", nick, sizeof(nick));
