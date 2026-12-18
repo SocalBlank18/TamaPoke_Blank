@@ -32,6 +32,10 @@ const SaveField SAVE_FIELDS[] = {
   { "ghi", SK_U16 },    { "shi", SK_U16 },    { "qhi", SK_U16 },
   // the banked creatures
   { "party", SK_BYTES }, { "box", SK_BYTES },
+  // a trade caught halfway, and which trades were completed
+  { "trade", SK_BYTES },
+  { "twrb", SK_U16 },     // Battle Tower record
+  { "wday", SK_U32 }, { "wused", SK_U8 },   // wild encounters used today
   // settings, so a restored device plays the way it did
   { "lang", SK_U8 },    { "snd", SK_BOOL },   { "vol", SK_U8 },
 };

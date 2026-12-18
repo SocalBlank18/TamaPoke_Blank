@@ -130,6 +130,17 @@ enum StrId : uint8_t {
   S_RELEASE_GONE,   // ...and the warning under it: this one does not come back
   S_BOX_TAKE,       // box detail sheet: move this creature into the party
   S_RETIRE_GONE,    // retire confirm: an early retire is not banked either
+  // Trading. Appended, like everything else: the table is positional.
+  S_TRADE, S_TRADE_YOU, S_TRADE_PICK, S_TRADE_WAIT, S_TRADE_YES, S_TRADE_UNDO,
+  S_TRADE_SAVING, S_TRADE_DONE, S_TRADE_OFF, S_TRADE_BOTH, S_TRADE_MODE,
+  S_TRADE_OPEN,     // a trade the link died in the middle of
+  S_TRADE_FINISH, S_TRADE_KEEP, S_TRADE_KEEPQ, S_TRADE_KEEPW,
+  S_TRADE_NONE, S_TRADE_FULL,
+  // the Battle Tower
+  S_TOWER, S_TOWER_BTN, S_TOWER_RULES, S_TOWER_BEST, S_TOWER_BATTLE, S_TOWER_STREAK, S_TOWER_BOSS, S_TOWER_OVER, S_TOWER_RECORD, S_TOWER_START, S_TOWER_QUIT,
+  // wild Pokemon
+  S_WILD_HERE, S_WILD_APPEARS, S_WILD_BALL, S_WILD_THROW, S_WILD_FREE, S_WILD_CLOSE, S_WILD_GOT, S_WILD_TOPARTY, S_WILD_TOBOX, S_WILD_NOROOM, S_WILD_FAINTED, S_WILD_MENU,
+  S_SWAP, S_SWAP_BUSY, S_SWAP_CARE,   // raising a party/box creature instead
   STR_COUNT
 };
 

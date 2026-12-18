@@ -1,4 +1,5 @@
 #include "link.h"
+#include "trade.h"     // sizeof(TradePkt), for the build tag
 #include "moves.h"
 #include "dex.h"
 #include "pet.h"
@@ -11,12 +12,16 @@
 // Hello body. Laid out once, here, because every field in it is something the
 // two sides must agree on before a single turn is resolved.
 #define HB_PROTO 0
-#define HB_FLAGS 1        // bit0: I am offering to host
+#define HB_FLAGS 1        // the HF_ bits below
 #define HB_COUNT 2        // how many creatures my squad has
 #define HB_ID 3           // 2 bytes, breaks a two-host tie
 #define HB_BUILD 5        // 2 bytes, table compatibility
 #define HB_NAME 7         // LINK_NAME_LEN bytes
 #define HB_LEN (HB_NAME + LINK_NAME_LEN)
+
+#define HF_HOST 1         // I am offering to host
+#define HF_TRADE 2        // I am here to trade, not to fight
+#define HF_HEARD 4        // I already have your hello (trades only)
 
 uint16_t linkBuildTag() {
   // Deliberately made of sizes and counts, not a version string: these are
@@ -27,6 +32,7 @@ uint16_t linkBuildTag() {
     (uint16_t)MOVE_COUNT, (uint16_t)DEX_COUNT, (uint16_t)MOVE_SLOTS,
     (uint16_t)TRAINER_TEAM_MAX, (uint16_t)sizeof(LinkMon),
     (uint16_t)sizeof(LinkResult), (uint16_t)SI_COUNT,
+    (uint16_t)sizeof(TradePkt),
   };
   for (uint16_t b : bits) { h ^= b; h *= 16777619u; }
   return (uint16_t)(h ^ (h >> 16));
@@ -92,14 +98,18 @@ static void sendHello(Link &l) {
   uint8_t b[HB_LEN];
   memset(b, 0, sizeof(b));
   b[HB_PROTO] = LINK_PROTO;
-  b[HB_FLAGS] = l.isHost ? 1 : 0;
+  b[HB_FLAGS] = (l.isHost ? HF_HOST : 0) | (l.trade ? HF_TRADE : 0) |
+                (l.trade && l.state == LINK_READY ? HF_HEARD : 0);
   b[HB_COUNT] = l.mineN;
   b[HB_ID] = (uint8_t)(l.id & 0xFF);
   b[HB_ID + 1] = (uint8_t)(l.id >> 8);
   uint16_t tag = linkBuildTag();
   b[HB_BUILD] = (uint8_t)(tag & 0xFF);
   b[HB_BUILD + 1] = (uint8_t)(tag >> 8);
-  memcpy(b + HB_NAME, l.peerName, LINK_NAME_LEN);
+  // Our OWN name. This used to send peerName, which the sketch primed with ours
+  // -- and which their hello then overwrites, so every resend after that told
+  // the other player they were fighting themselves.
+  memcpy(b + HB_NAME, l.myName, LINK_NAME_LEN);
   put(l, LM_HELLO, b, HB_LEN);
 }
 
@@ -121,7 +131,7 @@ static void sendSquad(Link &l, uint8_t rot = 0) {
   }
 }
 
-void Link::begin(bool host, const char *myName) {
+void Link::begin(bool host, const char *name) {
   state = LINK_LISTENING;
   isHost = host;
   protoTheirs = 0;
@@ -143,7 +153,22 @@ void Link::begin(bool host, const char *myName) {
   sawRx = false;
   armed = false;
   peerName[0] = 0;
-  (void)myName;
+  memset(myName, 0, sizeof(myName));
+  if (name) snprintf(myName, sizeof(myName), "%s", name);
+  trade = false;
+  wrongMode = false;
+}
+
+// Pairing to trade. There is no squad to exchange, so a hello each way is the
+// whole handshake, and nobody is asked who hosts: the ids settle it.
+void Link::beginTrade(const char *name) {
+  begin(false, name);
+  trade = true;
+}
+
+void Link::sendTrade(const void *body, uint8_t len) {
+  if (!trade || state != LINK_READY) return;
+  put(*this, LM_TRADE, (const uint8_t *)body, len);
 }
 
 void Link::addMon(const LinkMon &m) {
@@ -265,11 +290,30 @@ void Link::onPacket(const uint8_t *buf, uint8_t len) {
       // different move on each screen. Also refused.
       if (buildTheirs != linkBuildTag()) { state = LINK_REFUSED; return; }
       peerId = (uint16_t)body[HB_ID] | ((uint16_t)body[HB_ID + 1] << 8);
-      bool theyHost = (body[HB_FLAGS] & 1) != 0;
+      bool theyHost = (body[HB_FLAGS] & HF_HOST) != 0;
+      if (((body[HB_FLAGS] & HF_TRADE) != 0) != trade) {
+        // One of us chose to fight and the other to trade. Say hello once on the
+        // way out, so both screens explain it instead of one of them waiting.
+        state = LINK_REFUSED;
+        wrongMode = true;
+        sendHello(*this);
+        return;
+      }
       theirsExpected = body[HB_COUNT] > TRAINER_TEAM_MAX ? TRAINER_TEAM_MAX
                                                         : body[HB_COUNT];
       memcpy(peerName, body + HB_NAME, LINK_NAME_LEN);
       peerName[LINK_NAME_LEN - 1] = 0;
+
+      if (trade) {
+        if (peerId == id) { state = LINK_REFUSED; return; }
+        isHost = id > peerId;
+        bool heard = (body[HB_FLAGS] & HF_HEARD) != 0;
+        state = LINK_READY;                      // before sending, see start()
+        // Answer only someone still waiting for ours, or two READY devices
+        // would greet each other forever.
+        if (!heard) sendHello(*this);
+        return;
+      }
 
       // Two hosts would resolve the same battle twice and disagree about all of
       // it; two guests would sit in silence forever. Settled by id rather than
@@ -298,7 +342,7 @@ void Link::onPacket(const uint8_t *buf, uint8_t len) {
     case LM_SQUAD: {
       if (n < 1 + sizeof(LinkMon)) return;
       uint8_t idx = body[0];
-      if (idx >= TRAINER_TEAM_MAX) return;
+      if (idx >= TRAINER_TEAM_MAX || trade) return;
       memcpy(&theirs[idx], body + 1, sizeof(LinkMon));
       theirsGot |= (uint16_t)1 << idx;
       if (idx + 1 > theirsN) theirsN = idx + 1;
@@ -347,6 +391,9 @@ void Link::onPacket(const uint8_t *buf, uint8_t len) {
     case LM_BYE:
       txLive = false;
       state = LINK_LOST;
+      return;
+    case LM_TRADE:
+      if (trade && state == LINK_READY && onTrade) onTrade(ctx, body, n);
       return;
     case LM_REMATCH:
       if (!theirsN || !mineN) return;

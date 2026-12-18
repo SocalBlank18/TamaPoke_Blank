@@ -11,6 +11,7 @@
 #include "pet.h"
 #include "party.h"
 #include "save.h"
+#include "trade.h"
 #include <cstdio>
 #include <set>
 #include <string>
@@ -50,6 +51,7 @@ int main(){
   // renameTrainer() persists, and save() writes every field -- so this is also
   // what commits everything set above. save() itself is private on purpose.
   pet.renameTrainer("DYLAN");
+  trade.load(tradeFlash); trade.begin(true); trade.end();   // a device that has traded
 
   // --- COMPLETENESS. Everything the firmware stored must be in the table.
   // This is what stops the backup rotting: add a key to pet.cpp and forget
@@ -74,6 +76,7 @@ int main(){
 
   static uint8_t buf[2048];
   size_t n = saveExport(buf, sizeof(buf));
+  printf("      the backup is %u bytes\n", (unsigned)n); ck(n && n <= 2048 - 128, "a full backup fits the 2048-byte console buffer");
   ck(n > 0, "a save exports");
   ck(n < sizeof(buf), "and fits a sensible buffer");
   printf("      (%u bytes)\n", (unsigned)n);

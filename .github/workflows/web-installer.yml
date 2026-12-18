@@ -1,0 +1,91 @@
+# Rebuilds the web installer and publishes the site on every push to main.
+#
+# Order matters: the firmware is built, then EVERY test runs against it, and
+# only then is anything published. A push that breaks a test leaves the
+# installer on the last good version.
+#
+# The repository itself is never changed: the rebuilt firmware goes to the
+# website only. web/firmware/ in git is whatever was last committed by hand.
+#
+# One-time setup: Settings > Pages > Build and deployment > Source: GitHub Actions.
+# The site keeps its addresses (.../TamaPoke/web/ is still the installer).
+name: Web installer
+
+on:
+  push:
+    branches: [main]
+  pull_request:        # builds and tests, publishes nothing
+  workflow_dispatch:   # the "Run workflow" button
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web-installer-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tools
+        run: sudo apt-get update -q && sudo apt-get install -yq libsdl2-dev
+
+      - uses: arduino/setup-arduino-cli@v2
+
+      # The ESP32 core is large; keep it between runs. The key moves with the
+      # pinned versions, so changing one in ci_build.sh starts a fresh cache.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.arduino15
+            ~/Arduino/libraries
+          key: arduino-${{ hashFiles('tools/ci_build.sh') }}
+
+      - name: Build the firmware
+        run: bash tools/ci_build.sh
+
+      # sprite_test needs real sprites; the packs the installer ships have them
+      - name: Unpack sprites for the tests
+        run: python3 tools/unpack_sprites.py tools/sdcard
+
+      - name: Run every test
+        run: bash tools/emu/tests/run.sh
+
+      - name: Assemble the site
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: |
+          mkdir -p "$RUNNER_TEMP/site"
+          # the repository as Pages served it before, with the fresh firmware;
+          # minus git and the sprites unpacked for the tests
+          rsync -a --exclude .git --exclude .github --exclude tools/sdcard ./ "$RUNNER_TEMP/site/"
+          # The branch-based site rendered README.md at the root; a raw upload
+          # would 404 there, so the root now points at the installer.
+          if [ ! -f "$RUNNER_TEMP/site/index.html" ]; then
+            printf '%s\n' '<!DOCTYPE html><meta charset="utf-8"><title>TamaPoke</title>' \
+              '<meta http-equiv="refresh" content="0; url=web/">' \
+              '<a href="web/">TamaPoke web installer</a>' > "$RUNNER_TEMP/site/index.html"
+          fi
+          touch "$RUNNER_TEMP/site/.nojekyll"
+
+      - uses: actions/upload-pages-artifact@v3
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        with:
+          path: ${{ runner.temp }}/site
+
+  deploy:
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

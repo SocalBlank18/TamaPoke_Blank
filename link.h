@@ -32,7 +32,7 @@
 // whole handshake without a radio, and a deliberately lossy transport exercises
 // all of the above. Only the radio itself is unverifiable here.
 
-#define LINK_PROTO 2        // bump on ANY wire change; a mismatch is refused
+#define LINK_PROTO 3        // bump on ANY wire change; a mismatch is refused
 #define LINK_MAX_PAYLOAD 200
 #define LINK_NAME_LEN 12
 
@@ -80,6 +80,7 @@ enum LinkMsg : uint8_t {
   LM_END,
   LM_BYE,        // leaving on purpose, so the peer need not wait for a timeout
   LM_REMATCH,    // go again with the same squads
+  LM_TRADE,      // one side's whole trade state, see trade.h
 };
 
 // A creature on the wire. Deliberately not `Combatant` itself: that carries
@@ -112,11 +113,14 @@ struct LinkResult {
 struct Link {
   uint8_t state = LINK_OFF;
   bool isHost = false;
+  bool trade = false;          // paired to trade, not to fight: no squads
+  bool wrongMode = false;      // REFUSED because they chose the other one
   uint8_t protoTheirs = 0;
   uint16_t buildTheirs = 0;
   uint16_t id = 0;             // breaks the tie when both sides offer to host
   uint16_t peerId = 0;
-  char peerName[LINK_NAME_LEN] = "";
+  char myName[LINK_NAME_LEN] = "";     // what our hello says
+  char peerName[LINK_NAME_LEN] = "";   // what theirs said
 
   LinkMon mine[TRAINER_TEAM_MAX];
   uint8_t mineN = 0;
@@ -149,7 +153,11 @@ struct Link {
   void (*send)(void *ctx, const uint8_t *buf, uint8_t len) = nullptr;
   void *ctx = nullptr;
 
-  void begin(bool host, const char *myName);
+  // LM_TRADE bodies land here; link.cpp neither reads nor understands them
+  void (*onTrade)(void *ctx, const uint8_t *body, uint8_t n) = nullptr;
+
+  void begin(bool host, const char *name);
+  void beginTrade(const char *name);
   void addMon(const LinkMon &m);
   void start();                       // announce: hello, then squad
   void onPacket(const uint8_t *buf, uint8_t len);
@@ -160,6 +168,7 @@ struct Link {
   void sendEnd(bool hostWon);
   void sendBye();                     // leaving deliberately
   void sendRematch();
+  void sendTrade(const void *body, uint8_t len);
   void rearm();                       // same squads, fresh fight
 
   bool ready() const { return state == LINK_READY; }

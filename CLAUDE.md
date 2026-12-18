@@ -13,6 +13,9 @@ Personal, non-commercial fan project. Code MIT; sprites CC BY-NC (PMD SpriteColl
 | `species.h` / `dex.h` | The 151: names, typings, evolution chains, base stats, rarity tiers, favourite berry |
 | `types.h` | Type-effectiveness helpers over the generated 18x18 chart in `dex.h` |
 | `party.cpp/.h` | The 6 retired pets banked by farewell/release (not runaway) |
+| `trade.cpp/.h` | Trading: one gossiped state packet, a two-phase commit, and the NVS journal that survives a power cut. No UI, no radio |
+| `tower.cpp/.h` | Battle Tower opponents: who is eligible, the IV ramp, a Champion every 7th battle. The run itself is in the sketch |
+| `wild.cpp/.h` | Wild Pokemon: who visits (weights, night types, evolved forms by level) and the catch formula. The battle is in the sketch; the daily count is `Pet::wildLeft/spendWild` |
 | `i18n.cpp/.h` | 6-language string table (ES/EN/FR/DE/IT/PT) |
 | `audio.cpp/.h` | ES8311 codec over I2S |
 | `rtcbat.cpp/.h` | PCF85063 RTC + AXP2101 battery/PMU/PWR button |
@@ -295,8 +298,8 @@ Elite 4 on two difficulties. The old line here ("resolution by ATK/DEF/SPD,
 battle style not yet chosen") described a design that was superseded and is kept
 only in the § "Battle system" note explaining why.
 
-What is left is the 24-48 h soak test on `HEALTH`, and **wild encounters**, which
-were never built: there is no way to meet a creature outside a gym. That is the
+What is left is the 24-48 h soak test on `HEALTH`. **Wild encounters** are built
+as of v3.15; since v3.16 they come from WILD in the menu, five a day (`Pet::wildLeft`). Before that they were never built: there is no way to meet a creature outside a gym. That is the
 one substantial piece of unimplemented game left, and it now has nowhere obvious
 to live -- every gesture from the main screen is taken (see below).
 

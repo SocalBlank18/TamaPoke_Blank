@@ -20,6 +20,9 @@
 #include "moves.h"
 #include "battle.h"
 #include "trainers.h"
+#include "trade.h"
+#include "tower.h"
+#include "wild.h"
 #include "link.h"
 #include "linknow.h"
 #include "backs.h"
@@ -36,7 +39,7 @@
 
 // Version del firmware. Subir este numero en cada release (y manifest.json para
 // el instalador web). Se muestra en la pantalla de ajustes y por serie al arrancar.
-#define FW_VERSION "3.11"
+#define FW_VERSION "3.17"
 
 Arduino_DataBus *bus = new Arduino_ESP32QSPI(
   LCD_CS, LCD_SCLK, LCD_SDIO0, LCD_SDIO1, LCD_SDIO2, LCD_SDIO3);
@@ -110,15 +113,15 @@ bool menuOpen = false;
 // Four rows: PARTY and GYMS came out, since a swipe right and a swipe left now
 // reach them directly. Sized to the bezel -- the panel is 320 wide, so 160 from
 // the centre, and sqrt(233^2 - 160^2) = 169 means it can only span y 64..402.
-#define MENU_Y 75
+#define MENU_Y 72
 #define MENU_W 320
-#define MENU_H 316
-#define MENU_ROW_H 52
-#define MENU_ROW_GAP 6
-// 5 rows: STATS / POKEDEX / SETTINGS / RETIRE / CLOSE. At MENU_Y 75 the panel
-// spans 75..391 and the round display gives a half-width of 171 there against
-// the 160 a row needs, so the corners stay on glass.
-#define MENU_ROWS 5
+#define MENU_H 328
+#define MENU_ROW_H 46
+#define MENU_ROW_GAP 4
+// 6 rows: STATS / POKEDEX / WILD / SETTINGS / RETIRE / CLOSE. The panel spans
+// 72..400; the round display gives a half-width of 162 at y 400 against the 160
+// a row needs, so the corners stay on glass. Rows stay above UI_TAP_MIN.
+#define MENU_ROWS 6
 #define MENU_ROW_Y(i) (MENU_Y + 16 + (i) * (MENU_ROW_H + MENU_ROW_GAP))
 
 // Party screen. partyPick != 0 means the newcomer needs a slot: the player
@@ -130,6 +133,8 @@ uint8_t partyDetail = 0;   // 0 = the grid, else slot + 1
 // waiting for something to trade with, 0 when nothing is pending.
 bool boxOpen = false;
 uint8_t boxPage = 0;
+bool sheetRaises(bool fromBox);
+bool raiseFromSlot(uint8_t at);
 uint8_t boxSwapFrom = 0;   // party slot + 1, armed from the party side
 uint8_t boxSel = 0;        // box slot + 1, armed from the box side
 // The box gets the same detail sheet the party has. Tapping a box slot used to
@@ -210,7 +215,7 @@ bool battleOpen = false;
 enum : uint8_t {
   SCR_STARTER = 0, SCR_REGION, SCR_GALLERY, SCR_DEXPICK, SCR_MOVEPICK, SCR_BOX,
   SCR_PARTY, SCR_KEYBOARD, SCR_CARD, SCR_PLAYER, SCR_CLOCK, SCR_GYM, SCR_GYMPICK,
-  SCR_LAN, SCR_PICK, SCR_BATTLE, SCR_WIN, SCR_LEARN, SCR_TRAIN, SCR_MENU,
+  SCR_LAN, SCR_TRADE, SCR_TOWER, SCR_PICK, SCR_BATTLE, SCR_WIN, SCR_LEARN, SCR_TRAIN, SCR_MENU,
   SCR_GAME, SCR_MAIN, SCR_COUNT
 };
 extern const char *const SCREEN_NAME[SCR_COUNT];   // const is internal linkage in C++
@@ -234,7 +239,7 @@ void drawConfirmPanel(const char *q, const char *sub1, const char *sub2,
 const char *const SCREEN_NAME[SCR_COUNT] = {
   "starter", "region", "gallery", "dexpick", "movepick", "box",
   "party", "keyboard", "card", "player", "clock", "gym", "gympick",
-  "lan", "pick", "battle", "win", "learn", "train", "menu",
+  "lan", "trade", "tower", "pick", "battle", "win", "learn", "train", "menu",
   "minigame", "main"
 };
 
@@ -287,6 +292,69 @@ bool gymHard = false;   // which ladder the list is showing
 // LAN battle. `lanOpen` is the pairing screen; once both squads are known the
 // normal battle screen takes over with btlLink set.
 bool lanOpen = false;
+
+// Trading, reached from the same screen. Declared up here with its functions
+// because loop(), the swipes and render() all use them far above the code.
+bool tradeOpen = false;
+bool tradePick = false;        // choosing which creature to put on the table
+bool tradeGot = false;         // showing what just arrived
+uint8_t tradePage = 0;
+uint8_t tradeNote = 0;         // 1 = cancelled, 2 = no room
+uint32_t tradeNoteAt = 0;
+uint32_t tradeHoldAt = 0;      // when it last was NOT mid-commit
+uint32_t tradeKeepUntil = 0;   // the give-up button is armed until then
+void openTrade();
+void tradeConnect();
+void tradeTick(uint32_t now);
+bool tradeMayLeave();
+static void closeTrade();
+uint8_t tradePages();
+void renderTrade();
+void tradeTap(int16_t x, int16_t y);
+#define GAL_CELL 80          // a thumbnail's box; the gallery and trading share it
+#define TRADE_CARD_W 160
+#define TRADE_CARD_H 144
+#define TRADE_CARD_X0 (233 - TRADE_CARD_W - 5)
+#define TRADE_CARD_X1 (233 + 5)
+#define TRADE_CARD_Y 92
+#define TRADE_BTN_W 226
+#define TRADE_BTN_H 52
+#define TRADE_BTN_X (233 - TRADE_BTN_W / 2)
+#define TRADE_GO_Y 284
+#define TRADE_HANG_Y0 190
+#define TRADE_HANG_Y1 256
+#define TRADE_BACK_Y 372
+
+// The Battle Tower. Its screen borrows trading's text and button helpers.
+bool towerOpen = false;
+bool towerRun = false;         // a run is under way
+bool btlTower = false;         // this fight is a tower fight
+uint16_t towerWins = 0;        // this run so far, or how the last one ended
+uint8_t towerNote = 0;         // 1 = just won, 2 = the run is over
+bool towerRecord = false;      // the last win set a new best
+uint8_t towerGain = 0, towerGainWhich = 0;
+uint32_t towerQuitUntil = 0;   // QUIT is armed until then
+TowerFoe towerNext, towerCur;
+void openTower();
+void startTowerBattle();
+void renderTower();
+void towerTap(int16_t x, int16_t y);
+static void closeTower();
+static void towerAfter(bool won);
+static const char *towerFoeName();
+static void towerBegin();
+#define PICK_TOWER 0xFE
+#define TOWER_GO_Y 258
+#define TOWER_QUIT_Y 318
+
+// Wild Pokemon: WILD in the menu, five a day (Pet::wildLeft). Nothing waits
+// around between them, so the only state is the fight itself.
+bool btlWild = false;          // this fight is against a wild one
+Wild wildCur;
+bool wildAvailable();
+void startWildBattle(bool spend = true);
+static void btlThrowBall();
+static void wildAfter(bool won);
 Link lan;
 // What the shared region chooser is being used FOR. It only changes the
 // subtitle and whether there is a way back: at first boot every count would
@@ -321,6 +389,10 @@ static void btlResolve(uint8_t yourMove);
 // are. Host side only -- the guest takes absolute health off the wire.
 Combatant btlFoeSquad[TRAINER_TEAM_MAX];
 uint8_t btlFoeSquadN = 0;
+// The Battle Tower team: frozen when a run starts, at full health.
+Combatant towerTeam[TOWER_TEAM];
+uint8_t towerTeamN = 0;
+bool towerPetIn = false;
 uint8_t btlMyAct = 0;        // host: our own action, latched until theirs lands
 // Which ladder the gym screen and the current fight belong to. The battle keeps
 // its own copy so that leaving the gym list mid-fight cannot retarget the badge.
@@ -336,9 +408,10 @@ uint8_t btlMyAct = 0;        // host: our own action, latched until theirs lands
 #define UI_TAP_MIN 44
 
 // The LAN battle button on the gym region chooser.
-#define LANBTN_W 190
+#define LANBTN_W 156
 #define LANBTN_H UI_TAP_MIN
-#define LANBTN_X (233 - LANBTN_W / 2)
+#define LANBTN_X (233 - LANBTN_W - 6)   // LAN on the left...
+#define TWRBTN_X (233 + 6)              // ...the Battle Tower on the right
 #define LANBTN_Y 336
 
 #define BOXBTN_X 146
@@ -686,6 +759,9 @@ void setup() {
 
   party.begin();
   pet.begin();
+  // A trade the power cut short is finished here, before any screen can show a
+  // party that is half of one thing and half of the other.
+  if (trade.load(tradeFlash)) pet.registerTraded(trade.got.dex, trade.got.shiny);
   sdBegin();
   thumbs.load();
 
@@ -735,6 +811,7 @@ void loop() {
     linkNowPoll();
     lan.tick(now);
   }
+  tradeTick(now);
 
   // avisa con un sonido cuando el bicho pasa a estar listo para evolucionar
   // (incluye el caso de cumplir al despertar). canEvolveNow es false durmiendo.
@@ -1081,6 +1158,11 @@ void handleSerial() {
       if (pet.isRegistered(i)) Serial.printf(" %d", i);
     Serial.println();
     Serial.println("DONE");
+  } else if (line == "WILD") {
+    // An encounter now, not counted against today's five: for trying it out.
+    if (wildAvailable()) { startWildBattle(false); Serial.printf("WILD %s Lv.%u\n", DEX_TBL[wildCur.dex].name, wildCur.level); }
+    else Serial.println("WILD NO (egg, ceremony or already battling)");
+    Serial.println("DONE");
   } else if (line == "HEALTH") {
     Serial.printf("up=%lus heap=%u min=%u sd=%d mon=%d\n",
                   (unsigned long)(millis() / 1000), ESP.getFreeHeap(),
@@ -1193,6 +1275,13 @@ void onSwipeV(int dir) {
   if (menuOpen) { menuOpen = false; return; }   // any swipe closes the menu
   if (battleOpen) return;   // no swiping out of a fight
   if (pickOpen) { pickOpen = false; return; }
+  if (towerOpen) { closeTower(); return; }   // the run carries on
+  if (tradeOpen) {          // vertical backs out, one level at a time
+    if (tradeGot) tradeGot = false;
+    else if (tradePick) tradePick = false;
+    else closeTrade();
+    return;
+  }
   if (lanOpen) { lanLeave(); lanOpen = false; return; }
   if (gymOpen) {
     // Same gesture as the Pokedex: vertical changes region, horizontal pages.
@@ -1283,9 +1372,14 @@ void renderMonSheet(const PartyMon &m, bool fromBox) {
   // would silently destroy whatever creature is currently alive, and a rule the
   // player cannot see is worse than a button they cannot press. A box creature
   // goes to the party instead, which is always allowed if there is room.
-  bool leftOk = fromBox ? (party.firstFree() >= 0)
-                        : (pet.isEgg() && !pet.awaitingStarter());
-  const char *leftLbl = fromBox ? T(S_BOX_TAKE) : T(S_REVIVE);
+  // With a hatched pet the primary button is RAISE: swap this one in. An egg
+  // keeps BRING BACK. In the box it is TO PARTY while the party has room, and
+  // RAISE (straight from the box) once it is full.
+  bool raise = sheetRaises(fromBox);
+  bool leftOk = raise ? pet.canSwap()
+                      : fromBox ? (party.firstFree() >= 0)
+                                : (pet.isEgg() && !pet.awaitingStarter());
+  const char *leftLbl = raise ? T(S_SWAP) : fromBox ? T(S_BOX_TAKE) : T(S_REVIVE);
   gfx->fillRoundRect(PDET_L_X, PDET_BTN_Y, PDET_L_W, PDET_BTN_H, 10,
                      leftOk ? UI_BAR_OK : UI_TRACK);
   gfx->drawRoundRect(PDET_L_X, PDET_BTN_Y, PDET_L_W, PDET_BTN_H, 10, UI_INK);
@@ -1313,7 +1407,8 @@ void renderMonSheet(const PartyMon &m, bool fromBox) {
   // Above the button there is clear space between it and the stat line, and
   // that is also where the eye is already travelling.
   if (!leftOk) {
-    const char *why = fromBox ? T(S_PARTY_FULL) : T(S_REVIVE_EGG);
+    const char *why = raise ? T(pet.canRunawayNow() ? S_SWAP_CARE : S_SWAP_BUSY)
+                    : fromBox ? T(S_PARTY_FULL) : T(S_REVIVE_EGG);
     gfx->setTextColor(UI_BAR_WARN);
     gfx->setTextSize(1);
     gfx->setCursor(CX - (int)strlen(why) * 3, PDET_BTN_Y - 14);
@@ -1411,6 +1506,26 @@ void partyButtonRects(int *boxTop, int *boxBot, int *closeTop, int *closeBot) {
 // Which of the detail sheet's two buttons a tap landed on. One answer for the
 // party and the box, off the same PDET_* constants the sheet is DRAWN with, so
 // the graphic and the hit area cannot drift apart.
+// Whether the sheet's primary button is RAISE. Drawn and tapped off this one
+// answer so the label and what the tap does cannot disagree.
+bool sheetRaises(bool fromBox) {
+  if (pet.isEgg() || pet.awaitingStarter()) return false;
+  return !fromBox || party.firstFree() < 0;
+}
+
+// Swaps the raised pet with party slot 0..5 or box slot 6.. (PARTY_SLOTS + i):
+// the one you had takes the slot the other one leaves.
+bool raiseFromSlot(uint8_t at) {
+  PartyMon *s = at < PARTY_SLOTS ? &party.slots[at] : &party.box[at - PARTY_SLOTS];
+  if (s->empty() || !pet.canSwap()) return false;
+  PartyMon out = pet.swapWith(*s);
+  if (out.empty()) return false;
+  *s = out;
+  if (at < PARTY_SLOTS) party.save(); else party.boxSave();
+  sfxPlay(SFX_HATCH);
+  return true;
+}
+
 bool monSheetBtn(int16_t x, int16_t y, bool left) {
   if (y < PDET_BTN_Y || y > PDET_BTN_Y + PDET_BTN_H) return false;
   int x0 = left ? PDET_L_X : PDET_R_X;
@@ -1457,6 +1572,13 @@ void partyTap(int16_t x, int16_t y) {
     // The confirm is modal: while it is up nothing else on the sheet responds,
     // or a miss on YES would fall through to the move rows underneath it.
     if (releaseConfirm) { monSheetConfirmTap(x, y, false); return; }
+    if (monSheetBtn(x, y, true) && sheetRaises(false)) {   // RAISE
+      if (!raiseFromSlot(partyDetail - 1)) { sfxPlay(SFX_DENY); return; }
+      partyDetail = 0;
+      boxSwapFrom = 0;
+      partyOpen = false;
+      return;
+    }
     if (monSheetBtn(x, y, true)) {           // BRING BACK
       if (!pet.isEgg() || pet.awaitingStarter()) { sfxPlay(SFX_DENY); return; }
       pet.reviveFrom(party.slots[partyDetail - 1]);
@@ -1556,6 +1678,15 @@ void onSwipe(int dir) {
     int p = (int)pickPage + (dir > 0 ? -1 : 1);
     if (p < 0 || p >= pages) pickOpen = false;
     else pickPage = (uint8_t)p;
+    return;
+  }
+  if (towerOpen) return;
+  if (tradeOpen) {   // horizontal pages the picker and nothing else here
+    if (tradeGot) { tradeGot = false; return; }
+    if (!tradePick) return;
+    int p = (int)tradePage + (dir > 0 ? -1 : 1);
+    if (p < 0 || p >= tradePages()) tradePick = false;
+    else tradePage = (uint8_t)p;
     return;
   }
   if (gymOpen) {   // horizontal pages the ladder; vertical backs out
@@ -1677,6 +1808,14 @@ void onTap(int16_t x, int16_t y) {
     pickTap(x, y);
     return;
   }
+  if (tradeOpen) {
+    tradeTap(x, y);
+    return;
+  }
+  if (towerOpen) {
+    towerTap(x, y);
+    return;
+  }
   if (lanOpen) {
     lanTap(x, y);
     return;
@@ -1695,6 +1834,13 @@ void onTap(int16_t x, int16_t y) {
       gymOpen = false; gymPick = false;
       lan.state = LINK_OFF;
       lanOpen = true;
+      sfxPlay(SFX_TAP);
+      return;
+    }
+    if (y >= LANBTN_Y && y <= LANBTN_Y + LANBTN_H &&
+        x >= TWRBTN_X && x <= TWRBTN_X + LANBTN_W) {   // Battle Tower
+      gymOpen = false; gymPick = false;
+      openTower();
       sfxPlay(SFX_TAP);
       return;
     }
@@ -1779,12 +1925,16 @@ void onTap(int16_t x, int16_t y) {
       menuOpen = false;
       if (i == 0) { cardOpen = true; cardPage = 1; }   // straight to the stats page
       else if (i == 1) { galleryOpen = true; galleryPick = true; galleryPage = 0; rpickPage = 0; galleryDetail = 0; galleryDirty = true; }
-      else if (i == 2) { openClock(); }
-      else if (i == 3) {
+      else if (i == 2) {
+        if (!wildAvailable() || !pet.wildLeft()) { sfxPlay(SFX_DENY); menuOpen = true; return; }
+        startWildBattle();
+      }
+      else if (i == 3) { openClock(); }
+      else if (i == 4) {
         if (!pet.canRetireNow()) { sfxPlay(SFX_DENY); return; }
         choiceKind = 3; choiceUntil = millis() + 12000;
       }
-      return;                                     // i == 4 is CLOSE: just shut
+      return;                                     // i == 5 is CLOSE: just shut
     }
     return;
   }
@@ -2126,6 +2276,8 @@ uint8_t uiCurrentScreen() {
   if (btlWinUntil) return SCR_WIN;
   if (battleOpen) return SCR_BATTLE;
   if (pickOpen) return SCR_PICK;
+  if (tradeOpen) return SCR_TRADE;
+  if (towerOpen) return SCR_TOWER;
   if (lanOpen) return SCR_LAN;
   if (gymOpen) return gymPick ? SCR_GYMPICK : SCR_GYM;
   if (pet.hasLearnOffer()) return SCR_LEARN;
@@ -2229,6 +2381,14 @@ void render() {
   }
   if (pickOpen) {
     renderPick();
+    return;
+  }
+  if (tradeOpen) {
+    renderTrade();
+    return;
+  }
+  if (towerOpen) {
+    renderTower();
     return;
   }
   if (lanOpen) {
@@ -3325,6 +3485,7 @@ static void buildSquad(uint8_t maxLvl, uint8_t maxCount, uint16_t mask) {
 
 // How many you may bring: the leader's own count in hard mode, six otherwise.
 uint8_t squadCap(uint8_t idx, bool hard) {
+  if (idx == PICK_TOWER) return TOWER_TEAM;
   if (idx >= TRAINER_COUNT) return TRAINER_TEAM_MAX;
   return hard ? TRAINERS[idx].count : TRAINER_TEAM_MAX;
 }
@@ -3380,6 +3541,10 @@ void startTrainerBattle(uint8_t idx, bool hard) {
   buildSquad(top, hard ? tr.count : TRAINER_TEAM_MAX, squadMask);
   if (!btlSquadN) return;
   btlTrainer = (int8_t)idx;
+  // Pin the fight to the ladder it was started from. Left out, this stays at 0
+  // and every region after its leader's first creature becomes Kanto: Falkner
+  // sends out Onix, the win pays Brock's badge, and Bugsy never unlocks.
+  btlRegion = gymRegion % GYM_REGIONS;
   btlHard = hard;
   btlFoeAt = 0;
   const Trainer &t = TRAINERS[idx];
@@ -3600,7 +3765,7 @@ static void btlResolve(uint8_t yourMove) {
   // Someone went down. The replacement is NOT swapped in here -- that made the
   // change instant and read as a jump cut. Flag it, let the sprite drop out of
   // frame, and swap when the player dismisses the message.
-  if (btlFoe.fainted() && btlLink && btlFoeAt + 1 < btlFoeSquadN) {
+  if (btlFoe.fainted() && (btlLink || btlTower) && btlFoeAt + 1 < btlFoeSquadN) {
     btlFaintUntil[1] = millis() + BTL_FAINT_MS;
     btlSwapWho = 1;
     return;
@@ -3640,6 +3805,8 @@ static void btlResolve(uint8_t yourMove) {
     // Tell the peer before anything else: if we stop here without sending, the
     // other device sits on a battle that will never take another turn.
     if (btlLink && btlLinkHost) lan.sendEnd(btlWon);
+    if (btlTower) { towerAfter(btlWon); btlSay("%s", T(btlWon ? S_BTL_WIN : S_BTL_LOSE)); return; }
+    if (btlWild) { wildAfter(btlWon); return; }
     if (btlLink) { btlSay("%s", btlWon ? T(S_BTL_WIN) : T(S_BTL_LOSE)); return; }
     if (btlWon && btlTrainer >= 0) { btlWinUntil = millis() + 60000; return; }
     btlSay("%s", T(S_BTL_LOSE));
@@ -3875,12 +4042,27 @@ void renderBattle() {
     // rows do not fit: the panel is round, and at that depth the chord is only
     // ~250 px. The lower two reuse the move grid's cells, so they inherit its
     // padded hit areas -- which is what made POKEMON hard to press before.
+    if (btlWild) {
+      // A wild one splits the top row: FIGHT and POKE BALL. They reuse the
+      // move grid's cells, and with them its padded hit areas.
+      const char *top[2] = { T(S_FIGHT), T(S_WILD_BALL) };
+      for (int i = 0; i < 2; i++) {
+        int x = BTL_CELL_X(i), y = BTL_CELL_Y(i);
+        gfx->fillRoundRect(x, y, BTL_CELL_W, BTL_CELL_H, 10, i ? UI_BAR_BAD : UI_BG_DAY);
+        gfx->drawRoundRect(x, y, BTL_CELL_W, BTL_CELL_H, 10, UI_INK);
+        gfx->setTextColor(i ? UI_WHITE : UI_INK);
+        gfx->setTextSize(2);
+        gfx->setCursor(x + (BTL_CELL_W - (int)strlen(top[i]) * 12) / 2, y + 14);
+        gfx->print(top[i]);
+      }
+    } else {
     gfx->fillRoundRect(BTL_GRID_X, BTL_GRID_Y, 328, BTL_CELL_H, 10, UI_BG_DAY);
     gfx->drawRoundRect(BTL_GRID_X, BTL_GRID_Y, 328, BTL_CELL_H, 10, UI_INK);
     gfx->setTextColor(UI_INK);
     gfx->setTextSize(2);
     gfx->setCursor(CX - (int)strlen(T(S_FIGHT)) * 6, BTL_GRID_Y + 14);
     gfx->print(T(S_FIGHT));
+    }
     const char *low[2] = { T(S_BTL_SWITCH), T(S_BTL_RUN) };
     for (int i = 0; i < 2; i++) {
       int x = BTL_CELL_X(i + 2), y = BTL_CELL_Y(i + 2);
@@ -3939,7 +4121,7 @@ void renderBattle() {
 // Brings on the flagged replacement and starts its entrance.
 static void btlDoSwap() {
   uint32_t now = millis();
-  if (btlSwapWho == 1 && btlLink) {
+  if (btlSwapWho == 1 && (btlLink || btlTower)) {
     btlFoeSquad[btlFoeAt] = btlFoe;
     // the next one still standing, not simply the next index
     uint8_t nxt = btlFoeAt;
@@ -3951,7 +4133,7 @@ static void btlDoSwap() {
     btlSyncSprite(1, btlFoe);
     btlLungeUntil[1] = btlHitUntil[1] = btlFaintUntil[1] = 0;
     btlEnterUntil[1] = now + BTL_ENTER_MS;
-    btlSay(T(S_BTL_SENDS), lan.peerName, btlFoe.name);
+    btlSay(T(S_BTL_SENDS), btlTower ? towerFoeName() : lan.peerName, btlFoe.name);
   } else if (btlSwapWho == 1) {
     const Trainer &t = BTL_TRAINERS[btlTrainer];
     btlFoeAt++;
@@ -4024,6 +4206,8 @@ static void btlRun() {
   btlFreeSprites();
   audioMusic(MUS_NONE);
   if (btlLink) { lanLeave(); btlLink = false; lanOpen = true; }
+  if (btlTower) { btlTower = false; towerAfter(false); towerOpen = true; }   // a forfeit
+  btlWild = false;               // a wild one does not wait for you to come back
   battleOpen = false;
   btlMenu = 0;
 }
@@ -4045,12 +4229,18 @@ void battleTap(int16_t x, int16_t y) {
       // Back to the LAN screen rather than all the way out: that is where a
       // rematch is offered, and re-pairing for every fight would be tedious.
       if (btlLink) { btlLink = false; lanOpen = true; }
+      if (btlTower) { btlTower = false; towerOpen = true; }
+      btlWild = false;
       return;
     }
     if (btlSwapWho >= 0) btlDoSwap();   // the replacement arrives on this beat
     return;
   }
   if (btlMenu == 0) {
+    if (btlWild) {
+      if (btlCellHit(0, x, y)) { sfxPlay(SFX_TAP); btlMenu = 1; return; }
+      if (btlCellHit(1, x, y)) { btlThrowBall(); return; }
+    } else
     if (x >= BTL_GRID_X - BTL_HIT_PAD && x <= BTL_GRID_X + 328 + BTL_HIT_PAD &&
         y >= BTL_HIT_Y0(0) && y <= BTL_HIT_Y1(0)) {
       sfxPlay(SFX_TAP);
@@ -4456,6 +4646,9 @@ void renderPick() {
   if (pickTrainer == PICK_LAN) {
     snprintf(head, sizeof(head), "%s: %s", T(S_LAN),
              lanWantHost ? T(S_LAN_HOST) : T(S_LAN_JOIN));
+  } else if (pickTrainer == PICK_TOWER) {
+    top = TOWER_LEVEL;
+    snprintf(head, sizeof(head), "%s", T(S_TOWER));
   } else {
     const Trainer &t = TRAINERS[pickTrainer];
     for (int k = 0; k < t.count; k++)
@@ -4514,6 +4707,7 @@ void pickTap(int16_t x, int16_t y) {
     sfxPlay(SFX_TAP);
     pickOpen = false;
     if (pickTrainer == PICK_LAN) { lanOpen = true; }
+    else if (pickTrainer == PICK_TOWER) { towerOpen = true; }
     else { gymOpen = true; }
     return;
   }
@@ -4532,6 +4726,7 @@ void pickTap(int16_t x, int16_t y) {
       lanOpen = true;
       return;
     }
+    if (pickTrainer == PICK_TOWER) { towerBegin(); return; }
     startTrainerBattle(pickTrainer, pickHard);
     return;
   }
@@ -4567,7 +4762,7 @@ void renderLan() {
     case LINK_LISTENING: msg = T(S_LAN_WAIT); break;
     case LINK_SQUADS:    msg = T(S_LAN_WAIT); break;
     case LINK_READY:     msg = T(S_LAN_READY); break;
-    case LINK_REFUSED:   msg = T(S_LAN_REFUSED); break;
+    case LINK_REFUSED:   msg = T(lan.wrongMode ? S_TRADE_MODE : S_LAN_REFUSED); break;
     case LINK_LOST:      msg = T(S_LAN_GONE); break;
     case LINK_DONE:      msg = lan.youWon ? T(S_BTL_WIN) : T(S_BTL_LOSE); break;
     default: break;
@@ -4580,8 +4775,8 @@ void renderLan() {
 
   if (lan.state == LINK_OFF || lan.state == LINK_REFUSED ||
       lan.state == LINK_LOST) {
-    const char *lab[2] = { T(S_LAN_HOST), T(S_LAN_JOIN) };
-    for (int i = 0; i < 2; i++) {
+    const char *lab[3] = { T(S_LAN_HOST), T(S_LAN_JOIN), T(S_TRADE) };
+    for (int i = 0; i < 3; i++) {
       int y = 120 + i * 70;
       gfx->fillRoundRect(90, y, 286, 56, 12, UI_BG_DAY);
       gfx->drawRoundRect(90, y, 286, 56, 12, UI_INK);
@@ -4635,6 +4830,7 @@ void renderLan() {
 // Leaving deliberately: tell the peer so it reports at once instead of sitting
 // out the timeout, then free the radio -- it costs real current.
 void lanLeave() {
+  trade.end();
   if (lan.live()) lan.sendBye();
   linkNowEnd();
   lan.state = LINK_OFF;
@@ -4646,7 +4842,6 @@ static void lanOffer(bool host) {
   // on whether the radio comes up -- doing it the other way round meant a
   // failed radio skipped the squad entirely and left nothing to inspect.
   lan.begin(host, pet.trainerName);
-  snprintf(lan.peerName, sizeof(lan.peerName), "%s", pet.trainerName);
   buildSquad(0, TRAINER_TEAM_MAX, squadMask);
   for (uint8_t i = 0; i < btlSquadN; i++) {
     LinkMon m;
@@ -4667,10 +4862,11 @@ static void lanOffer(bool host) {
 void lanTap(int16_t x, int16_t y) {
   if (lan.state == LINK_OFF || lan.state == LINK_REFUSED ||
       lan.state == LINK_LOST) {
-    for (int i = 0; i < 2; i++) {
+    for (int i = 0; i < 3; i++) {
       int by = 120 + i * 70;
       if (x < 90 || x > 376 || y < by || y > by + 56) continue;
       sfxPlay(SFX_TAP);
+      if (i == 2) { lanOpen = false; openTrade(); return; }
       lanWantHost = (i == 0);
       lanOpen = false;
       pickTrainer = PICK_LAN;
@@ -4695,6 +4891,582 @@ void lanTap(int16_t x, int16_t y) {
     }
   }
   if (y > 370) { lanLeave(); lanOpen = false; }   // back
+}
+
+// ---------- trading ----------
+// Everything that could lose a creature lives in trade.cpp, where it can be
+// tested without a screen. This is only the table it happens on.
+//
+// Only BANKED creatures can be traded. The live pet is the game itself: giving
+// it away would end a run that is still going.
+static const char *tradeName(const PartyMon &m) {
+  return m.nick[0] ? m.nick : DEX_TBL[m.dex].name;
+}
+
+static void tradePacket(void *, const uint8_t *body, uint8_t n) {
+  trade.onPacket(body, n, lan.peerName[0] ? lan.peerName : T(S_TRAINER));
+}
+
+void tradeConnect() {
+  // From cold: a radio still locked to the last peer would never hear a new one.
+  linkNowEnd();
+  trade.end();
+  lan.onTrade = tradePacket;
+  lan.beginTrade(pet.trainerName);
+  if (!linkNowBegin(&lan)) { lan.state = LINK_REFUSED; return; }
+  lan.start();
+}
+
+void openTrade() {
+  tradeOpen = true;
+  tradePick = false;
+  tradePage = 0;
+  tradeGot = false;
+  tradeNote = 0;
+  tradeKeepUntil = 0;
+  lan.state = LINK_OFF;
+  // With a trade left hanging the player has a choice to make first.
+  if (!trade.pending()) tradeConnect();
+}
+
+// Never mid-commit: it lasts a moment, and walking out of it is the one way to
+// leave a trade hanging. But only a moment -- if it is not settling there is
+// nothing to be gained by trapping the player, and the journal has it anyway.
+bool tradeMayLeave() {
+  return !trade.settling() || millis() - tradeHoldAt > 10000;
+}
+
+static void closeTrade() {
+  if (!tradeMayLeave()) { sfxPlay(SFX_DENY); return; }
+  lanLeave();
+  tradeOpen = tradePick = tradeGot = false;
+  sfxPlay(SFX_TAP);
+}
+
+// Pumped from loop(), not from render(): the other side is waiting on us
+// whatever happens to be on our screen.
+void tradeTick(uint32_t now) {
+  if (!lan.trade) return;
+  if (lan.state == LINK_READY && !trade.linked) trade.begin(lan.isHost);
+  if (lan.state != LINK_READY && trade.linked) trade.end();
+  bool was = trade.settling();
+  if (trade.wantsSend(now)) lan.sendTrade(&trade.me, sizeof(TradePkt));
+  if (!trade.settling()) tradeHoldAt = now;
+  else if (!was) tradeHoldAt = now;
+  switch (trade.event) {
+    case TE_DONE:
+      pet.registerTraded(trade.got.dex, trade.got.shiny);
+      tradeGot = true;
+      tradePick = false;
+      tradeNote = 0;
+      sfxPlay(SFX_VICTORY);
+      break;
+    case TE_CANCELLED: tradeNote = 1; tradeNoteAt = now; sfxPlay(SFX_DENY); break;
+    case TE_NO_ROOM:   tradeNote = 2; tradeNoteAt = now; sfxPlay(SFX_DENY); break;
+    default: break;
+  }
+  trade.event = TE_NONE;
+}
+
+// Big if it fits the panel at that height, small if it does not. Six languages
+// and a trainer's name go through here, so no length can be assumed.
+static void tradeText(const char *s, int y, uint16_t col, int maxW = 380) {
+  int n = (int)strlen(s), sz = n * 12 <= maxW ? 2 : 1;
+  gfx->setTextColor(col);
+  gfx->setTextSize(sz);
+  gfx->setCursor(CX - n * 3 * sz, y + (sz == 1 ? 4 : 0));
+  gfx->print(s);
+}
+
+static void tradeButton(int y, const char *s, uint16_t fill, uint16_t ink) {
+  gfx->fillRoundRect(TRADE_BTN_X, y, TRADE_BTN_W, TRADE_BTN_H, 12, fill);
+  gfx->drawRoundRect(TRADE_BTN_X, y, TRADE_BTN_W, TRADE_BTN_H, 12, UI_INK);
+  tradeText(s, y + (TRADE_BTN_H - 16) / 2, ink, TRADE_BTN_W - 12);
+}
+static bool tradeButtonHit(int y, int16_t tx, int16_t ty) {
+  return tx >= TRADE_BTN_X && tx <= TRADE_BTN_X + TRADE_BTN_W &&
+         ty >= y && ty <= y + TRADE_BTN_H;
+}
+
+static void drawTradeCard(int x, const char *who, const PartyMon *m, bool yes,
+                          const char *hint) {
+  gfx->fillRoundRect(x, TRADE_CARD_Y, TRADE_CARD_W, TRADE_CARD_H, 12, UI_WHITE);
+  for (int i = 0; i < (yes ? 4 : 1); i++)      // a yes is a thick green frame
+    gfx->drawRoundRect(x + i, TRADE_CARD_Y + i, TRADE_CARD_W - 2 * i,
+                       TRADE_CARD_H - 2 * i, 12, yes ? UI_BAR_OK : UI_INK);
+  int mid = x + TRADE_CARD_W / 2;
+  // Whose it is goes ABOVE the card: a big sprite fills the card to its top.
+  gfx->setTextColor(UI_INK);
+  gfx->setTextSize(1);
+  gfx->setCursor(mid - (int)strlen(who) * 3, TRADE_CARD_Y - 13);
+  gfx->print(who);
+  if (!m) {
+    gfx->setTextSize(1);
+    gfx->setCursor(mid - (int)strlen(hint) * 3, TRADE_CARD_Y + TRADE_CARD_H / 2);
+    gfx->print(hint);
+    return;
+  }
+  const uint8_t *th = thumbs.get(m->dex);
+  if (th) drawThumb(th, mid - GAL_CELL / 2, TRADE_CARD_Y + 60 - GAL_CELL / 2, 3, false);
+  const char *nm = tradeName(*m);
+  int sz = (int)strlen(nm) * 12 <= TRADE_CARD_W - 12 ? 2 : 1;
+  gfx->setTextColor(UI_INK);
+  gfx->setTextSize(sz);
+  gfx->setCursor(mid - (int)strlen(nm) * 3 * sz, TRADE_CARD_Y + 104);
+  gfx->print(nm);
+  char l[28];
+  // The species too when there is a nickname: "SPARKY" could be anything.
+  snprintf(l, sizeof(l), "%s%sLv.%u%s", m->nick[0] ? DEX_TBL[m->dex].name : "",
+           m->nick[0] ? " " : "", (unsigned)m->level, m->shiny ? " *" : "");
+  gfx->setTextSize(1);
+  gfx->setCursor(mid - (int)strlen(l) * 3, TRADE_CARD_Y + 126);
+  gfx->print(l);
+}
+
+// The nth creature in the party-then-box run, or -1. Empty slots are skipped.
+static int tradeNth(int n) {
+  for (int i = 0; i < TRADE_SLOTS; i++)
+    if (!trade.io.slot(nullptr, i)->empty() && n-- == 0) return i;
+  return -1;
+}
+uint8_t tradePages() {
+  int n = party.count() + party.boxCount();
+  return n ? (n + PICK_PER_PAGE - 1) / PICK_PER_PAGE : 1;
+}
+
+static void renderTradePick() {
+  tradeText(T(S_TRADE_PICK), 48, UI_INK, 260);
+  if (tradeNth(0) < 0) tradeText(T(S_TRADE_NONE), 210, UI_INK);
+  for (int i = 0; i < PICK_PER_PAGE; i++) {
+    int s = tradeNth(tradePage * PICK_PER_PAGE + i);
+    if (s < 0) break;
+    const PartyMon &m = *trade.io.slot(nullptr, s);
+    int x = PICK_X(i), y = PICK_Y(i);
+    gfx->fillRoundRect(x, y, PICK_CELL_W, PICK_CELL_H, 10, UI_WHITE);
+    gfx->drawRoundRect(x, y, PICK_CELL_W, PICK_CELL_H, 10, UI_INK);
+    const uint8_t *th = thumbs.get(m.dex);
+    if (th) drawThumb(th, x - 8, y - 4, 2, false);
+    gfx->setTextColor(UI_INK);
+    gfx->setTextSize(1);
+    gfx->setCursor(x + 62, y + 14);
+    gfx->print(tradeName(m));
+    char l[16];
+    snprintf(l, sizeof(l), "Lv.%u%s", (unsigned)m.level, m.shiny ? " *" : "");
+    gfx->setCursor(x + 62, y + 32);
+    gfx->print(l);
+    gfx->setTextColor(0x8410);
+    gfx->setCursor(x + 62, y + 50);
+    gfx->print(s < PARTY_SLOTS ? "" : T(S_BOX_BTN));
+  }
+  uint8_t pages = tradePages();
+  for (uint8_t i = 0; i < pages && pages > 1; i++) {
+    int dx = CX - (pages - 1) * 13 + i * 26;
+    if (i == tradePage) gfx->fillCircle(dx, 336, 5, UI_INK);
+    else gfx->drawCircle(dx, 336, 4, UI_INK);
+  }
+}
+
+// A question nobody has answered yet. Both ways out of it are here, and the
+// costly one takes two taps.
+static bool tradeHanging() {
+  return trade.pending() && !trade.settling() &&
+         (lan.state == LINK_OFF || lan.state == LINK_LOST ||
+          lan.state == LINK_REFUSED || (lan.state == LINK_READY && trade.known));
+}
+
+void renderTrade() {
+  gfx->fillScreen(RGB565_BLACK);
+  gfx->fillCircle(CX, CY, 231, UI_BG_DAY);
+  uint32_t now = millis();
+  char l[48];
+  if (tradeGot) {
+    const uint8_t *th = thumbs.get(trade.got.dex);
+    if (th) drawThumb(th, CX - GAL_CELL / 2, 170 - GAL_CELL / 2, 5, false);
+    snprintf(l, sizeof(l), T(S_TRADE_DONE), tradeName(trade.got));
+    tradeText(l, 270, UI_INK);
+    snprintf(l, sizeof(l), "%s Lv.%u%s", DEX_TBL[trade.got.dex].name,
+             (unsigned)trade.got.level, trade.got.shiny ? " *" : "");
+    tradeText(l, 302, 0x8410);
+  } else if (tradePick) {
+    renderTradePick();
+  } else {
+    tradeText(T(S_TRADE), 44, UI_INK, 260);
+    if (tradeHanging()) {
+      snprintf(l, sizeof(l), T(S_TRADE_OPEN), trade.j.peer);
+      tradeText(l, 100, UI_BAR_BAD);
+      snprintf(l, sizeof(l), "%s > %s", tradeName(trade.j.mine), tradeName(trade.j.theirs));
+      tradeText(l, 134, UI_INK);
+      bool sure = now < tradeKeepUntil;
+      tradeButton(TRADE_HANG_Y0, T(S_TRADE_FINISH), UI_BAR_OK, UI_BG_DAY);
+      tradeButton(TRADE_HANG_Y1, T(sure ? S_TRADE_KEEPQ : S_TRADE_KEEP),
+                  sure ? UI_BAR_BAD : UI_TRACK, sure ? UI_BG_DAY : UI_INK);
+      if (sure) tradeText(T(S_TRADE_KEEPW), TRADE_HANG_Y1 + 60, UI_BAR_BAD, 330);
+    } else if (lan.state == LINK_READY && trade.known) {
+      bool mine = trade.me.hasOffer, theirs = trade.theyOffer();
+      const char *who = trade.j.peer[0] ? trade.j.peer : T(S_TRAINER);
+      PartyMon t = trade.them.mon;
+      if (theirs) tradeSane(t);
+      drawTradeCard(TRADE_CARD_X0, T(S_TRADE_YOU), mine ? &trade.me.mon : nullptr,
+                    trade.accepted(), T(S_TRADE_PICK));
+      drawTradeCard(TRADE_CARD_X1, who, theirs ? &t : nullptr,
+                    trade.theyAccepted(), "...");
+      uint16_t col = UI_INK;
+      l[0] = 0;
+      if (trade.settling()) {
+        snprintf(l, sizeof(l), "%s", T(S_TRADE_SAVING)); col = UI_BAR_BAD;
+      } else if (tradeNote && now - tradeNoteAt < 3500) {
+        snprintf(l, sizeof(l), "%s", T(tradeNote == 2 ? S_TRADE_FULL : S_TRADE_OFF));
+        col = UI_BAR_BAD;
+      } else if (mine && theirs && !trade.accepted() && trade.theyAccepted()) {
+        snprintf(l, sizeof(l), T(S_TRADE_YES), who);
+      } else if (mine && (!theirs || trade.accepted())) {
+        snprintf(l, sizeof(l), T(S_TRADE_WAIT), who);
+      }
+      tradeText(l, 252, col);
+      if (mine && theirs && !trade.settling())
+        tradeButton(TRADE_GO_Y, T(trade.accepted() ? S_TRADE_UNDO : S_TRADE),
+                    trade.accepted() ? UI_TRACK : UI_BAR_OK,
+                    trade.accepted() ? UI_INK : UI_BG_DAY);
+    } else if (lan.state == LINK_LOST || lan.state == LINK_REFUSED ||
+               lan.state == LINK_OFF) {
+      tradeText(T(lan.wrongMode ? S_TRADE_MODE
+                  : lan.state == LINK_LOST ? S_LAN_GONE : S_LAN_REFUSED),
+                150, UI_BAR_BAD);
+      tradeButton(TRADE_HANG_Y0, T(S_LAN_REMATCH), UI_BG_DAY, UI_INK);
+    } else {
+      tradeText(T(S_LAN_WAIT), 170, UI_INK);
+      tradeText(T(S_TRADE_BOTH), 210, 0x8410);
+    }
+  }
+  tradeText(T(S_BACK), TRADE_BACK_Y + 14,
+            (!tradePick && !tradeGot && !tradeMayLeave()) ? UI_BG_DAY : UI_TRACK, 200);
+  gfx->flush();
+}
+
+void tradeTap(int16_t x, int16_t y) {
+  if (tradeGot) { tradeGot = false; sfxPlay(SFX_TAP); return; }
+  if (tradePick) {
+    for (int i = 0; i < PICK_PER_PAGE; i++) {
+      int cx0 = PICK_X(i), cy0 = PICK_Y(i);
+      if (x < cx0 || x > cx0 + PICK_CELL_W || y < cy0 || y > cy0 + PICK_CELL_H) continue;
+      int s = tradeNth(tradePage * PICK_PER_PAGE + i);
+      if (s < 0) return;
+      sfxPlay(trade.offer((uint8_t)s) ? SFX_TAP : SFX_DENY);
+      tradePick = false;
+      return;
+    }
+    if (y >= TRADE_BACK_Y) { tradePick = false; sfxPlay(SFX_TAP); }
+    return;
+  }
+  if (y >= TRADE_BACK_Y) { closeTrade(); return; }
+  if (tradeHanging()) {
+    if (tradeButtonHit(TRADE_HANG_Y0, x, y)) {
+      sfxPlay(SFX_TAP);
+      tradeKeepUntil = 0;
+      tradeConnect();
+    } else if (tradeButtonHit(TRADE_HANG_Y1, x, y)) {
+      sfxPlay(SFX_TAP);
+      if (millis() < tradeKeepUntil) {
+        tradeKeepUntil = 0;
+        trade.keepMine();
+        if (lan.state != LINK_READY) tradeConnect();
+      } else tradeKeepUntil = millis() + 4000;
+    } else tradeKeepUntil = 0;
+    return;
+  }
+  if (lan.state == LINK_READY && trade.known) {
+    if (trade.settling()) return;
+    if (x >= TRADE_CARD_X0 && x <= TRADE_CARD_X0 + TRADE_CARD_W &&
+        y >= TRADE_CARD_Y && y <= TRADE_CARD_Y + TRADE_CARD_H) {
+      sfxPlay(SFX_TAP);
+      tradePage = 0;
+      tradePick = true;
+      return;
+    }
+    if (trade.me.hasOffer && trade.theyOffer() && tradeButtonHit(TRADE_GO_Y, x, y)) {
+      sfxPlay(SFX_TAP);
+      if (trade.accepted()) trade.unaccept();
+      else trade.accept();
+    }
+    return;
+  }
+  if ((lan.state == LINK_LOST || lan.state == LINK_REFUSED || lan.state == LINK_OFF) &&
+      tradeButtonHit(TRADE_HANG_Y0, x, y)) {
+    sfxPlay(SFX_TAP);
+    tradeConnect();
+  }
+}
+
+// ---------- the Battle Tower ----------
+// A run is three creatures, picked once and frozen for the run, healed between
+// fights, fighting at most Lv.50. It lasts until a loss or QUIT. Leaving the
+// screen does not end it; a restart does, because nothing of it is saved but
+// the record -- the one number worth keeping.
+static const char *towerFoeName() {
+  return towerCur.name[0] ? towerCur.name : T(S_TRAINER);
+}
+
+void openTower() {
+  towerOpen = true;
+  towerQuitUntil = 0;
+}
+
+// The team picker's FIGHT, for the tower: freeze the team and go.
+static void towerBegin() {
+  buildSquad(TOWER_LEVEL, TOWER_TEAM, squadMask);
+  if (!btlSquadN) return;
+  towerTeamN = 0;
+  for (uint8_t i = 0; i < btlSquadN && i < TOWER_TEAM; i++) towerTeam[towerTeamN++] = btlSquad[i];
+  towerPetIn = btlPetIn;
+  towerRun = true;
+  towerWins = 0;
+  towerNote = 0;
+  towerRecord = false;
+  towerGain = 0;
+  towerFoe(1, towerNext);
+  startTowerBattle();
+}
+
+void startTowerBattle() {
+  if (!towerRun || !towerTeamN || pet.ceremony != CER_NONE) return;
+  btlSquadN = 0;
+  btlSquadAt = 0;
+  for (uint8_t i = 0; i < towerTeamN; i++) btlSquad[btlSquadN++] = towerTeam[i];  // fresh every fight
+  btlPetIn = towerPetIn;
+  btlYou = btlSquad[0];
+  towerCur = towerNext;
+  btlTower = true;
+  btlLink = false;
+  btlTrainer = -1;
+  btlHard = towerCur.hardAi;
+  btlFoeAt = 0;
+  btlFoeSquadN = 0;
+  for (uint8_t k = 0; k < towerCur.n; k++)
+    foeFromSpecies(btlFoeSquad[btlFoeSquadN++], towerCur.dex[k], towerCur.level, towerCur.iv);
+  btlFoe = btlFoeSquad[0];
+  btlMsgCount = 0;
+  btlOver = false;
+  btlWon = false;
+  btlMenu = 0;
+  btlWinUntil = 0;
+  btlSwapWho = -1;
+  btlFaintUntil[0] = btlFaintUntil[1] = 0;
+  btlEnterUntil[0] = btlEnterUntil[1] = 0;
+  btlLungeUntil[0] = btlLungeUntil[1] = 0;
+  btlHitUntil[0] = btlHitUntil[1] = 0;
+  btlHpShown[0] = btlYou.maxHp;
+  btlHpShown[1] = btlFoe.maxHp;
+  btlSyncSprite(0, btlYou);
+  btlSyncSprite(1, btlFoe);
+  audioMusic(MUS_BATTLE);
+  towerOpen = false;
+  battleOpen = true;
+}
+
+// How a tower fight ended, a forfeit included.
+static void towerAfter(bool won) {
+  towerGain = 0;
+  towerRecord = false;
+  if (!won) {
+    towerRun = false;
+    towerNote = 2;
+    return;
+  }
+  towerWins++;
+  if (towerWins > pet.towerBest) { pet.recordTower(towerWins); towerRecord = true; }
+  // Trains the live pet if it fought, like a gym win, a little more the
+  // further the run has gone.
+  if (btlPetIn) {
+    uint8_t amt = 3 + random(3) + (towerWins > 21 ? 21 : towerWins) / 3;
+    towerGain = pet.rewardTraining(amt, towerGainWhich);
+  }
+  towerNote = 1;
+  towerFoe(towerWins + 1, towerNext);
+}
+
+static void towerQuit() {
+  towerRun = false;
+  towerNote = 2;
+  towerRecord = false;
+  towerGain = 0;
+}
+
+void renderTower() {
+  gfx->fillScreen(RGB565_BLACK);
+  gfx->fillCircle(CX, CY, 231, UI_BG_DAY);
+  char l[48];
+  tradeText(T(S_TOWER), 44, UI_INK, 300);
+  snprintf(l, sizeof(l), T(S_TOWER_BEST), (unsigned)pet.towerBest);
+  tradeText(l, 70, 0x8410, 300);
+  if (!towerRun) {
+    tradeText(T(S_TOWER_RULES), 120, UI_INK);
+    if (towerNote == 2) {
+      snprintf(l, sizeof(l), T(S_TOWER_OVER), (unsigned)towerWins);
+      tradeText(l, 170, UI_BAR_BAD);
+    }
+    tradeButton(TOWER_GO_Y, T(S_TOWER_START), UI_BAR_OK, UI_BG_DAY);
+  } else {
+    snprintf(l, sizeof(l), T(S_TOWER_BATTLE), (unsigned)(towerWins + 1));
+    tradeText(l, 98, UI_INK);
+    if (towerRecord) tradeText(T(S_TOWER_RECORD), 124, UI_BAR_OK);
+    else if (towerWins) {
+      snprintf(l, sizeof(l), T(S_TOWER_STREAK), (unsigned)towerWins);
+      tradeText(l, 124, UI_INK);
+    }
+    if (towerGain) {
+      static const StrId NAMES[3] = { S_TR_ATK, S_TR_DEF, S_TR_SPE };
+      snprintf(l, sizeof(l), T(S_WIN_TRAIN_FMT), T(NAMES[towerGainWhich % 3]), towerGain);
+      tradeText(l, 146, UI_BAR_OK);
+    }
+    if (towerNext.boss) {
+      snprintf(l, sizeof(l), T(S_TOWER_BOSS), towerNext.name);
+      tradeText(l, 168, UI_BAR_BAD);
+    }
+    for (uint8_t i = 0; i < towerTeamN; i++) {
+      const uint8_t *th = thumbs.get(towerTeam[i].dex);
+      int x = CX - towerTeamN * GAL_CELL / 2 + i * GAL_CELL;
+      if (th) drawThumb(th, x, 184, 2, false);
+    }
+    bool sure = millis() < towerQuitUntil;
+    tradeButton(TOWER_GO_Y, T(S_FIGHT), UI_BAR_OK, UI_BG_DAY);
+    tradeButton(TOWER_QUIT_Y, T(sure ? S_TRADE_KEEPQ : S_TOWER_QUIT),
+                sure ? UI_BAR_BAD : UI_TRACK, sure ? UI_BG_DAY : UI_INK);
+  }
+  tradeText(T(S_BACK), TRADE_BACK_Y + 14, UI_TRACK, 200);
+  gfx->flush();
+}
+
+static void closeTower() {
+  towerOpen = false;
+  gymOpen = true;           // back to where it was opened from
+  gymPick = true;
+}
+
+void towerTap(int16_t x, int16_t y) {
+  if (y >= TRADE_BACK_Y) { sfxPlay(SFX_TAP); closeTower(); return; }
+  if (!towerRun) {
+    if (tradeButtonHit(TOWER_GO_Y, x, y)) {
+      if (pet.ceremony != CER_NONE) { sfxPlay(SFX_DENY); return; }
+      sfxPlay(SFX_TAP);
+      towerOpen = false;
+      pickTrainer = PICK_TOWER;
+      pickHard = false;
+      pickPage = 0;
+      pickDefault(TOWER_TEAM);
+      pickOpen = true;
+    }
+    return;
+  }
+  if (tradeButtonHit(TOWER_GO_Y, x, y)) {
+    towerQuitUntil = 0;
+    if (pet.ceremony != CER_NONE) { sfxPlay(SFX_DENY); return; }
+    sfxPlay(SFX_TAP);
+    startTowerBattle();
+  } else if (tradeButtonHit(TOWER_QUIT_Y, x, y)) {
+    sfxPlay(SFX_TAP);
+    // A streak is worth a second tap; nothing to lose before the first win.
+    if (!towerWins || millis() < towerQuitUntil) { towerQuitUntil = 0; towerQuit(); }
+    else towerQuitUntil = millis() + 4000;
+  } else towerQuitUntil = 0;
+}
+
+// ---------- wild Pokemon ----------
+// WILD in the menu starts an encounter, five a day; the count is saved, so a
+// restart does not refill it. Who turns up and how catching works is in
+// wild.cpp; this is the battle around it.
+bool wildAvailable() {
+  return !pet.isEgg() && !pet.awaitingStarter() && pet.ceremony == CER_NONE &&
+         !pet.evolving() && !battleOpen;
+}
+
+// spend = false is the serial WILD command, for testing: it costs nothing.
+void startWildBattle(bool spend) {
+  if (!wildAvailable()) return;
+  if (spend && !pet.wildLeft()) return;
+  if (!wildRoll(pet.level(), pet.isNightHour(), wildCur)) return;
+  buildSquad(0, TRAINER_TEAM_MAX, 0xFFFF);
+  if (!btlSquadN) return;
+  if (spend) pet.spendWild();      // only once it is certain to happen
+  // Built through Pet like every opponent, with this one's own IVs.
+  Pet foe;
+  foe.dbgHatchAs(wildCur.dex, wildCur.shiny);
+  foe.ivAtk = wildCur.ivAtk; foe.ivDef = wildCur.ivDef;
+  foe.ivSpe = wildCur.ivSpe; foe.ivHp = wildCur.ivHp;
+  foe.ageMinutes = (uint32_t)(wildCur.level - 1) * MINUTES_PER_LEVEL;
+  foe.relearnFromLevel();
+  combatantFromPet(btlFoe, foe);
+  btlWild = true;
+  btlTower = false;
+  btlLink = false;
+  btlTrainer = -1;
+  btlHard = false;
+  btlFoeAt = 0;
+  btlFoeSquadN = 0;
+  btlMsgCount = 0;
+  btlOver = false;
+  btlWon = false;
+  btlMenu = 0;
+  btlWinUntil = 0;
+  btlSwapWho = -1;
+  btlTrainGain = 0;
+  btlFaintUntil[0] = btlFaintUntil[1] = 0;
+  btlEnterUntil[0] = btlEnterUntil[1] = 0;
+  btlLungeUntil[0] = btlLungeUntil[1] = 0;
+  btlHitUntil[0] = btlHitUntil[1] = 0;
+  btlHpShown[0] = btlYou.maxHp;
+  btlHpShown[1] = btlFoe.maxHp;
+  btlSyncSprite(0, btlYou);
+  btlSyncSprite(1, btlFoe);
+  btlSay(T(S_WILD_APPEARS), btlFoe.name);
+  audioMusic(MUS_BATTLE);
+  menuOpen = false;
+  battleOpen = true;
+}
+
+static void wildCaught() {
+  PartyMon m;
+  m.dex = btlFoe.dex;
+  m.level = btlFoe.level;
+  m.ivAtk = wildCur.ivAtk; m.ivDef = wildCur.ivDef;
+  m.ivSpe = wildCur.ivSpe; m.ivHp = wildCur.ivHp;
+  m.shiny = btlFoe.shiny ? 1 : 0;
+  for (int i = 0; i < MOVE_SLOTS; i++) m.moves[i] = btlFoe.moves[i];
+  bool toParty = party.add(m);
+  if (!toParty) party.boxAdd(m);
+  pet.registerTraded(m.dex, m.shiny);   // caught counts for the Pokedex, like traded
+  btlOver = true;
+  btlWon = true;
+  btlSay(T(S_WILD_GOT), btlFoe.name);
+  btlSay("%s", T(toParty ? S_WILD_TOPARTY : S_WILD_TOBOX));
+  audioMusic(MUS_VICTORY);
+  sfxPlay(SFX_VICTORY);
+}
+
+// BALL. It costs the turn, like a switch, unless there is nowhere to put it.
+static void btlThrowBall() {
+  btlMenu = 0;
+  if (party.isFull() && party.boxFirstFree() < 0) {
+    sfxPlay(SFX_DENY);
+    btlSay("%s", T(S_WILD_NOROOM));
+    return;
+  }
+  sfxPlay(SFX_TAP);
+  btlSay("%s", T(S_WILD_THROW));
+  uint8_t s = wildThrow(wildCatchChance(btlFoe.dex, btlFoe.hp, btlFoe.maxHp, btlFoe.ailment));
+  if (s >= 3) { wildCaught(); return; }
+  btlSay("%s", T(s >= 2 ? S_WILD_CLOSE : S_WILD_FREE));
+  btlResolve(0);          // move 0 = no attack, so only the wild one acts
+}
+
+// How a wild fight ended other than by a catch. Called from btlResolve.
+static void wildAfter(bool won) {
+  if (!won) { btlSay("%s", T(S_BTL_LOSE)); return; }
+  btlSay(T(S_WILD_FAINTED), btlFoe.name);
+  if (btlPetIn) {                      // a little training, less than a gym
+    btlTrainGain = pet.rewardTraining(1 + random(2), btlTrainWhich);
+    static const StrId NAMES[3] = { S_TR_ATK, S_TR_DEF, S_TR_SPE };
+    if (btlTrainGain) btlSay(T(S_WIN_TRAIN_FMT), T(NAMES[btlTrainWhich % 3]), btlTrainGain);
+  }
 }
 
 // ---------- gym list ----------
@@ -4958,12 +5730,17 @@ static void renderRegionPick(uint8_t mode) {
     }
   }
   if (forGyms) {
-    gfx->fillRoundRect(LANBTN_X, LANBTN_Y, LANBTN_W, LANBTN_H, 11, UI_BG_DAY);
-    gfx->drawRoundRect(LANBTN_X, LANBTN_Y, LANBTN_W, LANBTN_H, 11, UI_INK);
-    gfx->setTextColor(UI_INK);
-    gfx->setTextSize(2);
-    gfx->setCursor(CX - strlen(T(S_LAN)) * 6, LANBTN_Y + 14);
-    gfx->print(T(S_LAN));
+    const int bx[2] = { LANBTN_X, TWRBTN_X };
+    const char *bl[2] = { T(S_LAN), T(S_TOWER_BTN) };
+    for (int i = 0; i < 2; i++) {
+      gfx->fillRoundRect(bx[i], LANBTN_Y, LANBTN_W, LANBTN_H, 11, UI_BG_DAY);
+      gfx->drawRoundRect(bx[i], LANBTN_Y, LANBTN_W, LANBTN_H, 11, UI_INK);
+      int n = (int)strlen(bl[i]), sz = n * 12 <= LANBTN_W - 12 ? 2 : 1;
+      gfx->setTextColor(UI_INK);
+      gfx->setTextSize(sz);
+      gfx->setCursor(bx[i] + LANBTN_W / 2 - n * 3 * sz, LANBTN_Y + (sz == 2 ? 14 : 18));
+      gfx->print(bl[i]);
+    }
   }
   if (pages > 1) {                        // dots: which page of regions this is
     int total = pages * 16 - 8;
@@ -5162,8 +5939,9 @@ static void menuRowLabel(int i, char *out, size_t n) {
   switch (i) {
     case 0: snprintf(out, n, "%s", T(S_STATS)); break;
     case 1: snprintf(out, n, T(S_POKEDEX_FMT), pet.registeredCount(), DEX_COUNT); break;
-    case 2: snprintf(out, n, "%s", T(S_SETTINGS)); break;
-    case 3: snprintf(out, n, "%s", T(S_RETIRE)); break;
+    case 2: snprintf(out, n, "%s %u/%u", T(S_WILD_MENU), (unsigned)pet.wildLeft(), (unsigned)WILD_PER_DAY); break;
+    case 3: snprintf(out, n, "%s", T(S_SETTINGS)); break;
+    case 4: snprintf(out, n, "%s", T(S_RETIRE)); break;
     default: snprintf(out, n, "%s", T(S_CLOSE)); break;
   }
 }
@@ -5180,7 +5958,8 @@ void drawMenu() {
   for (int i = 0; i < MENU_ROWS; i++) {
     int y = MENU_ROW_Y(i);
     bool close = (i == MENU_ROWS - 1);
-    bool dead = (i == 3 && !pet.canRetireNow());   // an egg or a companion
+    bool dead = (i == 4 && !pet.canRetireNow()) ||   // an egg or a companion
+                (i == 2 && (!wildAvailable() || !pet.wildLeft()));   // none left today
     gfx->fillRoundRect(MENU_X + 18, y, MENU_W - 36, MENU_ROW_H, 12,
                        close || dead ? UI_TRACK : UI_BG_DAY);
     gfx->drawRoundRect(MENU_X + 18, y, MENU_W - 36, MENU_ROW_H, 12, UI_INK);
@@ -5311,6 +6090,14 @@ void boxTap(int16_t x, int16_t y) {
   // The sheet is checked first and is modal in the same way the party's is.
   if (boxDetail) {
     if (releaseConfirm) { monSheetConfirmTap(x, y, true); return; }
+    if (monSheetBtn(x, y, true) && sheetRaises(true)) {   // RAISE, from the box
+      if (!raiseFromSlot(PARTY_SLOTS + boxDetail - 1)) { sfxPlay(SFX_DENY); return; }
+      boxDetail = 0;
+      boxSel = 0;
+      boxOpen = false;
+      partyOpen = false;
+      return;
+    }
     if (monSheetBtn(x, y, true)) {          // TO PARTY
       int free = party.firstFree();
       if (free < 0) { sfxPlay(SFX_DENY); return; }
@@ -5542,7 +6329,6 @@ void keyboardTap(int16_t x, int16_t y) {
 
 #define GAL_X 73
 #define GAL_Y 84
-#define GAL_CELL 80
 
 // dibuja una miniatura centrada en su celda; sil=true la pinta en tinta
 void drawThumb(const uint8_t *b, int x, int y, int s, bool sil) {
