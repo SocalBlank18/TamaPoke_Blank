@@ -31,6 +31,18 @@ static bool on(const char*n){ return !strcmp(SCREEN_NAME[uiCurrentScreen()],n); 
 #define CELL_Y(i) (286 + ((i) / 2) * 52)
 static uint8_t sureHit=0;
 
+// A plain attack that actually lands on THIS foe. Always using one Water move
+// stopped working once abilities existed: Poliwrath and Cacturne have Water
+// Absorb, so the "sure hit" healed them and the run could never be won.
+static uint8_t landsOn(const Combatant &you, const Combatant &foe) {
+  for (int m = 1; m < MOVE_COUNT; m++) {
+    const MoveEntry &e = MOVE_TBL[m];
+    if (e.cat != MC_STATUS && e.effect == EF_NONE && e.acc == 100 && e.power &&
+        battleDamage(you, foe, (uint8_t)m, false, 255) > 0) return (uint8_t)m;
+  }
+  return sureHit;
+}
+
 // Plays the current fight to its end and the tap after. Returns true if won.
 static bool fight(bool win){
   for(int taps=0;battleOpen&&taps<4000;taps++){
@@ -38,7 +50,7 @@ static bool fight(bool win){
     if(win){ btlYou.hp=btlYou.maxHp; btlYou.ailment=AIL_NONE; if(btlFoe.hp>1) btlFoe.hp=1; }
     else { btlFoe.hp=btlFoe.maxHp; if(btlYou.hp>1) btlYou.hp=1; }
     if(btlMenu!=1){ onTap(233,CELL_Y(0)+20); continue; }
-    btlYou.moves[0]=sureHit; onTap(CELL_X(0)+40,CELL_Y(0)+20);
+    btlYou.moves[0]=landsOn(btlYou,btlFoe); onTap(CELL_X(0)+40,CELL_Y(0)+20);
   }
   return !battleOpen;
 }
@@ -82,7 +94,7 @@ int main(){
       if(btlMsgCount){ onTap(233,320); continue; }
       sent|=1<<0; btlYou.hp=btlYou.maxHp; if(btlFoe.hp>1) btlFoe.hp=1;
       if(btlMenu!=1){ onTap(233,CELL_Y(0)+20); continue; }
-      btlYou.moves[0]=sureHit; onTap(CELL_X(0)+40,CELL_Y(0)+20);
+      btlYou.moves[0]=landsOn(btlYou,btlFoe); onTap(CELL_X(0)+40,CELL_Y(0)+20);
     }
     foesAll&=towerWins==b;
     if(b==1){ ck(on("tower")&&towerRun,"a win brings you back to the tower, run still on"); render(); }

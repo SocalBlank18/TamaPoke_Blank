@@ -1,6 +1,7 @@
 #include "battle.h"
 #include "dex.h"
 #include "types.h"
+#include <string.h>
 
 // ---------- building a combatant ----------
 
@@ -20,6 +21,7 @@ void combatantFromPet(Combatant &c, const Pet &p) {
        p.spaStat(), p.spdStat(), p.speStat());
   for (int i = 0; i < MOVE_SLOTS; i++) c.moves[i] = p.moves[i];
   c.shiny = p.shiny;
+  c.ability = p.ability();
   const char *nm = p.nick[0] ? p.nick : DEX_TBL[p.speciesId].name;
   snprintf(c.name, sizeof(c.name), "%s", nm);
 }
@@ -29,6 +31,7 @@ void combatantFromParty(Combatant &c, const PartyMon &m) {
        party.spaOf(m), party.spdOf(m), party.speOf(m));
   for (int i = 0; i < MOVE_SLOTS; i++) c.moves[i] = m.moves[i];
   c.shiny = m.shiny != 0;
+  c.ability = party.abilityOf(m);
   const char *nm = m.nick[0] ? m.nick : DEX_TBL[m.dex].name;
   snprintf(c.name, sizeof(c.name), "%s", nm);
 }
@@ -46,70 +49,142 @@ uint16_t stagedStat(uint16_t base, int8_t stage) {
   return v < 1 ? 1 : (v > 65535 ? 65535 : (uint16_t)v);
 }
 
-static uint16_t effStat(const Combatant &c, uint8_t idx) {
-  uint16_t v = stagedStat(c.base[idx], c.stage[idx]);
-  // burn halves physical attack, paralysis halves speed -- the two ailments
-  // that do something beyond chip damage
-  if (idx == SI_ATK && c.ailment == AIL_BURN) v = v / 2 ? v / 2 : 1;
-  if (idx == SI_SPE && c.ailment == AIL_PARA) v = v / 2 ? v / 2 : 1;
-  return v;
+static uint16_t clampStat(uint32_t v) { return v < 1 ? 1 : (v > 65535 ? 65535 : (uint16_t)v); }
+
+// A stat as it stands in the fight: stages, then the ailment penalties, then
+// the abilities that bend those penalties (Guts shrugs off the burn, Quick
+// Feet the paralysis). `useStages` false is a critical hit or Unaware.
+static uint16_t statNow(const Combatant &c, uint8_t idx, bool useStages = true) {
+  uint32_t v = useStages ? stagedStat(c.base[idx], c.stage[idx]) : c.base[idx];
+  if (idx == SI_ATK && c.ailment == AIL_BURN && c.ability != AB_GUTS) v /= 2;
+  if (idx == SI_SPE && c.ailment != AIL_NONE && c.ability == AB_QUICK_FEET) v = v * 3 / 2;
+  else if (idx == SI_SPE && c.ailment == AIL_PARA) v /= 2;
+  return clampStat(v);
 }
 
-// ---------- damage ----------
+// ---------- ability helpers ----------
 
-// roll is 217..255, the series' damage spread, passed in so tests can pin it.
-uint16_t battleDamage(const Combatant &atk, const Combatant &def, uint8_t mv,
-                      bool crit, uint8_t roll) {
-  if (!mv || mv >= MOVE_COUNT) return 0;
+// Mold Breaker: the attacker ignores whatever the defender's ability would do
+// to its move. Static and Rough Skin still bite -- they are the DEFENDER's
+// response to being hit, not something that stops the hit.
+static uint8_t defAb(const Combatant &atk, const Combatant &def) {
+  return atk.ability == AB_MOLD_BREAKER ? (uint8_t)AB_NONE : def.ability;
+}
+
+static uint8_t moveTypeOf(const Combatant &atk, const MoveEntry &m) {
+  return atk.ability == AB_NORMALIZE ? (uint8_t)T_NORMAL : m.type;
+}
+
+static bool isPunch(const MoveEntry &m) { return strstr(m.name, "PUNCH") != nullptr; }
+static bool isBite(const MoveEntry &m) {
+  return !strcmp(m.name, "BITE") || !strcmp(m.name, "CRUNCH") || strstr(m.name, "FANG");
+}
+
+// Type effectiveness, with Scrappy letting NORMAL and FIGHTING touch a GHOST.
+static uint16_t effAgainst(const Combatant &atk, uint8_t type, const Combatant &def) {
+  if (def.dex < 1 || def.dex > DEX_COUNT) return 100;
+  uint8_t t1 = DEX_TBL[def.dex].type1, t2 = DEX_TBL[def.dex].type2;
+  if (atk.ability == AB_SCRAPPY && (type == T_NORMAL || type == T_FIGHTING)) {
+    if (t2 == T_GHOST) t2 = T_NONE;
+    if (t1 == T_GHOST) { t1 = t2; t2 = T_NONE; }
+    if (t1 == T_NONE) return 100;
+  }
+  return typeEffPct(type, t1, t2);
+}
+
+uint8_t battleAbilityImmunity(const Combatant &atk, const Combatant &def, uint8_t mv) {
+  if (!mv || mv >= MOVE_COUNT) return AB_NONE;
   const MoveEntry &m = MOVE_TBL[mv];
-  if (m.cat == MC_STATUS) return 0;
-
-  if (m.effect == EF_FIXED_LVL) return atk.level ? atk.level : 1;
-  if (m.effect == EF_FIXED) return m.param > 0 ? (uint16_t)m.param : 1;
-
-  uint16_t A = (m.cat == MC_PHYS) ? effStat(atk, SI_ATK) : effStat(atk, SI_SPA);
-  uint16_t D = (m.cat == MC_PHYS) ? effStat(def, SI_DEF) : effStat(def, SI_SPD);
-  // A critical hit ignores the defender's positive stages and the attacker's
-  // negative ones, so a Barrier cannot make you immune to a lucky roll.
-  if (crit) {
-    A = (m.cat == MC_PHYS) ? atk.base[SI_ATK] : atk.base[SI_SPA];
-    D = (m.cat == MC_PHYS) ? def.base[SI_DEF] : def.base[SI_SPD];
+  if (m.cat == MC_STATUS) return AB_NONE;
+  uint8_t ab = defAb(atk, def), t = moveTypeOf(atk, m);
+  switch (ab) {
+    case AB_LEVITATE:      return t == T_GROUND ? ab : AB_NONE;
+    case AB_FLASH_FIRE:    return t == T_FIRE ? ab : AB_NONE;
+    case AB_WATER_ABSORB: case AB_DRY_SKIN: case AB_STORM_DRAIN:
+                           return t == T_WATER ? ab : AB_NONE;
+    case AB_VOLT_ABSORB: case AB_LIGHTNING_ROD: case AB_MOTOR_DRIVE:
+                           return t == T_ELECTRIC ? ab : AB_NONE;
+    case AB_SAP_SIPPER:    return t == T_GRASS ? ab : AB_NONE;
+    case AB_WONDER_GUARD:  return effAgainst(atk, t, def) <= 100 ? ab : AB_NONE;
   }
-  if (!D) D = 1;
-
-  uint32_t dmg = (2UL * atk.level / 5 + 2) * m.power * A / D / 50 + 2;
-  if (crit) dmg *= 2;
-  if (hasStab(atk.dex, m.type)) dmg = dmg * 3 / 2;
-  uint16_t eff = typeEffVsDex(m.type, def.dex);
-  dmg = dmg * eff / 100;
-  if (eff == 0) return 0;               // immune: no chip, no minimum
-  dmg = dmg * roll / 255;
-  return dmg < 1 ? 1 : (dmg > 65535 ? 65535 : (uint16_t)dmg);
+  return AB_NONE;
 }
 
-// ---------- turn order ----------
-
-bool battleMovesFirst(const Combatant &a, uint8_t ma,
-                      const Combatant &b, uint8_t mb) {
-  int pa = (ma && ma < MOVE_COUNT && MOVE_TBL[ma].effect == EF_PRIORITY)
-               ? MOVE_TBL[ma].param : 0;
-  int pb = (mb && mb < MOVE_COUNT && MOVE_TBL[mb].effect == EF_PRIORITY)
-               ? MOVE_TBL[mb].param : 0;
-  if (pa != pb) return pa > pb;
-  uint16_t sa = effStat(a, SI_SPE), sb = effStat(b, SI_SPE);
-  if (sa != sb) return sa > sb;
-  return random(2) == 0;               // a genuine speed tie is a coin flip
+// Abilities that refuse an ailment outright.
+static bool abilityBlocksAilment(uint8_t ab, uint8_t ail) {
+  switch (ab) {
+    case AB_LIMBER:       return ail == AIL_PARA;
+    case AB_INSOMNIA: case AB_VITAL_SPIRIT: case AB_SWEET_VEIL: return ail == AIL_SLEEP;
+    case AB_IMMUNITY:     return ail == AIL_POISON;
+    case AB_WATER_VEIL:   return ail == AIL_BURN;
+    case AB_MAGMA_ARMOR:  return ail == AIL_FREEZE;
+    case AB_OWN_TEMPO:    return ail == AIL_CONFUSE;
+  }
+  return false;
 }
 
-// ---------- one action ----------
+// Gives `c` an ailment if nothing stops it: an existing status, its own type,
+// or `blockAb` (the ability that counts -- AB_NONE when Mold Breaker is at work).
+static bool inflict(Combatant &c, uint8_t ail, uint8_t blockAb) {
+  if (c.fainted() || ail == AIL_NONE) return false;
+  if (abilityBlocksAilment(blockAb, ail)) return false;
+  if (ail == AIL_CONFUSE) {
+    if (c.confuseTurns) return false;
+    c.confuseTurns = 2 + random(3);
+    return true;
+  }
+  if (c.ailment != AIL_NONE) return false;
+  // a type cannot be given the status it is made of
+  if ((ail == AIL_BURN && hasStab(c.dex, T_FIRE)) ||
+      (ail == AIL_FREEZE && hasStab(c.dex, T_ICE)) ||
+      (ail == AIL_POISON && (hasStab(c.dex, T_POISON) || hasStab(c.dex, T_STEEL))) ||
+      (ail == AIL_PARA && hasStab(c.dex, T_ELECTRIC)))
+    return false;
+  c.ailment = ail;
+  if (ail == AIL_SLEEP) c.ailTurns = 2 + random(3);
+  return true;
+}
 
-static void applyStages(Combatant &c, uint8_t mask, int8_t delta) {
-  static const uint8_t BIT[SI_COUNT] = { ST_ATK, ST_DEF, ST_SPA, ST_SPD, ST_SPE };
+static const uint8_t STAGE_BIT[SI_COUNT] = { ST_ATK, ST_DEF, ST_SPA, ST_SPD, ST_SPE };
+
+static int8_t bump(Combatant &c, uint8_t idx, int delta) {
+  int v = c.stage[idx] + delta;
+  v = v > 6 ? 6 : (v < -6 ? -6 : v);
+  int8_t moved = (int8_t)(v - c.stage[idx]);
+  c.stage[idx] = (int8_t)v;
+  return moved;
+}
+
+// Every stat-stage change goes through here, so Contrary, Clear Body and
+// friends, and Defiant / Competitive answer the same way whatever caused it.
+// `byFoe` is true when the opponent is doing it (a move or Intimidate); `ab` is
+// the target's ability as the source sees it (AB_NONE under Mold Breaker).
+// `who` is the target's side in the log. Returns how many stages moved.
+static int changeStages(Combatant &c, uint8_t mask, int8_t delta, bool byFoe,
+                        uint8_t ab, TurnLog &log, uint8_t who) {
+  if (!mask || !delta) return 0;
+  if (c.ability == AB_CONTRARY) { delta = -delta; log.noteAbility(AB_CONTRARY, who); }
+  if (byFoe && delta < 0) {
+    if (ab == AB_CLEAR_BODY || ab == AB_WHITE_SMOKE || ab == AB_FULL_METAL_BODY) {
+      log.noteAbility(ab, who);
+      return 0;
+    }
+    if (ab == AB_HYPER_CUTTER && (mask & ST_ATK)) { mask &= ~ST_ATK; log.noteAbility(ab, who); }
+    if (ab == AB_BIG_PECKS && (mask & ST_DEF))    { mask &= ~ST_DEF; log.noteAbility(ab, who); }
+  }
+  int moved = 0;
+  bool dropped = false;
   for (int i = 0; i < SI_COUNT; i++) {
-    if (!(mask & BIT[i])) continue;
-    int v = c.stage[i] + delta;
-    c.stage[i] = v > 6 ? 6 : (v < -6 ? -6 : (int8_t)v);
+    if (!(mask & STAGE_BIT[i])) continue;
+    int8_t m = bump(c, i, delta);
+    moved += m < 0 ? -m : m;
+    if (m < 0) dropped = true;
   }
+  if (byFoe && dropped) {
+    if (c.ability == AB_DEFIANT)     { bump(c, SI_ATK, 2); log.noteAbility(AB_DEFIANT, who); }
+    if (c.ability == AB_COMPETITIVE) { bump(c, SI_SPA, 2); log.noteAbility(AB_COMPETITIVE, who); }
+  }
+  return moved;
 }
 
 static void hurt(Combatant &c, uint16_t amount) {
@@ -121,10 +196,141 @@ static void heal(Combatant &c, uint16_t amount) {
   c.hp = v > c.maxHp ? c.maxHp : (uint16_t)v;
 }
 
+static uint16_t fraction(const Combatant &c, uint8_t den) {
+  uint16_t v = c.maxHp / den;
+  return v ? v : 1;
+}
+
+// ---------- damage ----------
+
+// roll is 217..255, the series' damage spread, passed in so tests can pin it.
+uint16_t battleDamage(const Combatant &atk, const Combatant &def, uint8_t mv,
+                      bool crit, uint8_t roll) {
+  if (!mv || mv >= MOVE_COUNT) return 0;
+  const MoveEntry &m = MOVE_TBL[mv];
+  if (m.cat == MC_STATUS) return 0;
+  if (battleAbilityImmunity(atk, def, mv)) return 0;
+  uint8_t dAb = defAb(atk, def);
+  uint8_t type = moveTypeOf(atk, m);
+  uint16_t eff = effAgainst(atk, type, def);
+  if (eff == 0) return 0;               // immune: no chip, no minimum
+
+  if (m.effect == EF_FIXED_LVL) return atk.level ? atk.level : 1;
+  if (m.effect == EF_FIXED) return m.param > 0 ? (uint16_t)m.param : 1;
+
+  bool phys = (m.cat == MC_PHYS);
+  uint8_t ai = phys ? SI_ATK : SI_SPA, di = phys ? SI_DEF : SI_SPD;
+  // A critical hit ignores the defender's positive stages and the attacker's
+  // negative ones, so a Barrier cannot make you immune to a lucky roll.
+  // Unaware does the same for the stages of whoever is NOT Unaware.
+  bool atkStages = !(dAb == AB_UNAWARE) && !(crit && atk.stage[ai] < 0);
+  bool defStages = !(atk.ability == AB_UNAWARE) && !(crit && def.stage[di] > 0);
+  uint32_t A = statNow(atk, ai, atkStages);
+  uint32_t D = statNow(def, di, defStages);
+
+  // attacker's stat
+  if (phys && (atk.ability == AB_HUGE_POWER || atk.ability == AB_PURE_POWER)) A *= 2;
+  if (phys && atk.ability == AB_HUSTLE) A = A * 3 / 2;
+  if (phys && atk.ability == AB_GUTS && atk.ailment != AIL_NONE) A = A * 3 / 2;
+  if (dAb == AB_THICK_FAT && (type == T_FIRE || type == T_ICE)) A /= 2;
+  // defender's stat
+  if (phys && dAb == AB_FUR_COAT) D *= 2;
+  if (phys && dAb == AB_MARVEL_SCALE && def.ailment != AIL_NONE) D = D * 3 / 2;
+  if (!D) D = 1;
+  if (!A) A = 1;
+
+  // power
+  uint32_t power = m.power;
+  if (atk.ability == AB_TECHNICIAN && power <= 60) power = power * 3 / 2;
+  if (atk.hp * 3 <= atk.maxHp &&
+      ((atk.ability == AB_OVERGROW && type == T_GRASS) ||
+       (atk.ability == AB_BLAZE && type == T_FIRE) ||
+       (atk.ability == AB_TORRENT && type == T_WATER) ||
+       (atk.ability == AB_SWARM && type == T_BUG)))
+    power = power * 3 / 2;
+  if (atk.ability == AB_IRON_FIST && isPunch(m)) power = power * 6 / 5;
+  if (atk.ability == AB_STRONG_JAW && isBite(m)) power = power * 3 / 2;
+  if (atk.ability == AB_RECKLESS && m.effect == EF_RECOIL) power = power * 6 / 5;
+  if (atk.ability == AB_SHEER_FORCE && m.ailment != AIL_NONE && m.ailChance)
+    power = power * 13 / 10;
+  if (atk.ability == AB_NORMALIZE) power = power * 6 / 5;
+  if (!power) power = 1;
+
+  uint32_t dmg = (2UL * atk.level / 5 + 2) * power * A / D / 50 + 2;
+  if (crit) dmg = (atk.ability == AB_SNIPER) ? dmg * 3 : dmg * 2;
+  if (hasStab(atk.dex, type)) dmg = (atk.ability == AB_ADAPTABILITY) ? dmg * 2 : dmg * 3 / 2;
+  dmg = dmg * eff / 100;
+  if (eff < 100 && atk.ability == AB_TINTED_LENS) dmg *= 2;
+  if (eff > 100 && (dAb == AB_FILTER || dAb == AB_SOLID_ROCK || dAb == AB_PRISM_ARMOR))
+    dmg = dmg * 3 / 4;
+  if (type == T_FIRE && dAb == AB_HEATPROOF) dmg /= 2;
+  if (dAb == AB_MULTISCALE && def.hp == def.maxHp) dmg /= 2;
+  dmg = dmg * roll / 255;
+  return dmg < 1 ? 1 : (dmg > 65535 ? 65535 : (uint16_t)dmg);
+}
+
+// ---------- turn order ----------
+
+static int priorityOf(const Combatant &c, uint8_t mv) {
+  if (!mv || mv >= MOVE_COUNT) return 0;
+  const MoveEntry &m = MOVE_TBL[mv];
+  int p = (m.effect == EF_PRIORITY) ? m.param : 0;
+  if (c.ability == AB_PRANKSTER && m.cat == MC_STATUS) p += 1;
+  return p;
+}
+
+bool battleMovesFirst(const Combatant &a, uint8_t ma,
+                      const Combatant &b, uint8_t mb) {
+  int pa = priorityOf(a, ma), pb = priorityOf(b, mb);
+  if (pa != pb) return pa > pb;
+  // Stall moves last within its priority, whatever its speed
+  bool sa_ = a.ability == AB_STALL, sb_ = b.ability == AB_STALL;
+  if (sa_ != sb_) return sb_;
+  uint16_t sa = statNow(a, SI_SPE), sb = statNow(b, SI_SPE);
+  if (sa != sb) return sa > sb;
+  return random(2) == 0;               // a genuine speed tie is a coin flip
+}
+
+// ---------- switching in ----------
+
+void battleSwitchIn(Combatant &in, Combatant &foe, TurnLog &log) {
+  log = TurnLog();
+  if (in.entered || in.fainted()) return;
+  in.entered = true;
+  if (in.ability == AB_INTIMIDATE && !foe.fainted()) {
+    log.noteAbility(AB_INTIMIDATE, 0);
+    uint8_t fa = foe.ability;
+    // the modern games let these four shrug Intimidate off as well
+    if (fa == AB_INNER_FOCUS || fa == AB_OBLIVIOUS || fa == AB_OWN_TEMPO || fa == AB_SCRAPPY)
+      log.noteAbility(fa, 1);
+    else
+      changeStages(foe, ST_ATK, -1, true, fa, log, 1);
+  }
+  if (in.ability == AB_DOWNLOAD && !foe.fainted()) {
+    log.noteAbility(AB_DOWNLOAD, 0);
+    // raises whichever attack the foe's weaker defence is weaker against
+    if (foe.base[SI_DEF] < foe.base[SI_SPD]) bump(in, SI_ATK, 1);
+    else bump(in, SI_SPA, 1);
+  }
+}
+
+// ---------- one action ----------
+
 void battleAct(Combatant &atk, Combatant &def, uint8_t mv, TurnLog &log) {
   log = TurnLog();
   log.move = mv;
   if (atk.fainted() || def.fainted()) { log.skipped = true; return; }
+
+  // Truant: every other turn is spent loafing, whatever else is going on
+  if (atk.ability == AB_TRUANT) {
+    if (atk.loafing) {
+      atk.loafing = false;
+      log.skipped = true;
+      log.noteAbility(AB_TRUANT, 0);
+      return;
+    }
+    atk.loafing = true;
+  }
 
   // --- things that can cost the turn before a move is even chosen
   if (atk.recharge) { atk.recharge = false; log.skipped = true; return; }
@@ -133,7 +339,9 @@ void battleAct(Combatant &atk, Combatant &def, uint8_t mv, TurnLog &log) {
     else { log.skipped = true; return; }
   }
   if (atk.ailment == AIL_SLEEP) {
-    if (atk.ailTurns) atk.ailTurns--;
+    // Early Bird wakes twice as fast
+    uint8_t step = atk.ability == AB_EARLY_BIRD ? 2 : 1;
+    atk.ailTurns = atk.ailTurns > step ? atk.ailTurns - step : 0;
     if (atk.ailTurns == 0) atk.ailment = AIL_NONE;
     else { log.skipped = true; return; }
   }
@@ -161,11 +369,18 @@ void battleAct(Combatant &atk, Combatant &def, uint8_t mv, TurnLog &log) {
   if (!mv || mv >= MOVE_COUNT) { log.skipped = true; return; }
   const MoveEntry &m = MOVE_TBL[mv];
   log.move = mv;
+  uint8_t dAb = defAb(atk, def);
+  bool phys = (m.cat == MC_PHYS);
 
-  // --- accuracy. acc 0 means it cannot miss (SWIFT, and every status move)
-  if (m.acc && m.effect != EF_NEVER_MISS && random(100) >= m.acc) {
-    log.missed = true;
-    return;
+  // --- accuracy. acc 0 means it cannot miss (SWIFT, and every status move);
+  // No Guard on EITHER side means nothing misses.
+  bool noGuard = atk.ability == AB_NO_GUARD || def.ability == AB_NO_GUARD;
+  if (m.acc && m.effect != EF_NEVER_MISS && !noGuard) {
+    uint32_t acc = m.acc;
+    if (atk.ability == AB_COMPOUND_EYES) acc = acc * 13 / 10;
+    if (phys && atk.ability == AB_HUSTLE) acc = acc * 4 / 5;
+    if (dAb == AB_TANGLED_FEET && def.confuseTurns) acc = acc * 3 / 4;
+    if (random(100) >= acc) { log.missed = true; return; }
   }
 
   if (m.cat == MC_STATUS) {
@@ -173,54 +388,134 @@ void battleAct(Combatant &atk, Combatant &def, uint8_t mv, TurnLog &log) {
       heal(atk, (uint32_t)atk.maxHp * (m.param > 0 ? m.param : 50) / 100);
       log.healed = true;
     } else if (m.effect == EF_STAGE) {
-      Combatant &t = (m.target == TG_SELF) ? atk : def;
-      applyStages(t, m.statMask, m.stages);
+      bool self = (m.target == TG_SELF);
+      Combatant &t = self ? atk : def;
+      int8_t d = m.stages;
+      if (t.ability == AB_CONTRARY) d = -d;   // so the narration says which way
+      changeStages(t, m.statMask, m.stages, !self, self ? t.ability : dAb, log, self ? 0 : 1);
       log.stageMask = m.statMask;
-      log.stageDelta = m.stages;
+      log.stageDelta = d;
+    }
+    return;
+  }
+
+  // --- abilities that swallow the move whole (Levitate, Volt Absorb...)
+  uint8_t imm = battleAbilityImmunity(atk, def, mv);
+  if (imm) {
+    log.immune = true;
+    log.noteAbility(imm, 1);
+    switch (imm) {
+      case AB_WATER_ABSORB: case AB_VOLT_ABSORB: case AB_DRY_SKIN:
+        heal(def, fraction(def, 4)); log.healed = true; break;
+      case AB_LIGHTNING_ROD: case AB_STORM_DRAIN: bump(def, SI_SPA, 1); break;
+      case AB_MOTOR_DRIVE: bump(def, SI_SPE, 1); break;
+      case AB_SAP_SIPPER:  bump(def, SI_ATK, 1); break;
     }
     return;
   }
 
   // --- damage, including multi-hit
-  uint8_t hits = (m.effect == EF_MULTI) ? (uint8_t)(2 + random(4)) : 1;
+  uint8_t hits = (m.effect == EF_MULTI)
+                     ? (atk.ability == AB_SKILL_LINK ? 5 : (uint8_t)(2 + random(4))) : 1;
   uint16_t total = 0;
-  log.effPct = typeEffVsDex(m.type, def.dex);
+  log.effPct = effAgainst(atk, moveTypeOf(atk, m), def);
   if (log.effPct == 0) { log.immune = true; return; }
+  bool noCrit = (dAb == AB_BATTLE_ARMOR || dAb == AB_SHELL_ARMOR);
+  uint8_t critDen = atk.ability == AB_SUPER_LUCK ? 8 : 16;
+  bool critTaken = false;
   for (uint8_t h = 0; h < hits; h++) {
-    bool crit = random(16) == 0;                 // ~6%, the series' base rate
+    bool crit = !noCrit && random(critDen) == 0;   // ~6%, the series' base rate
+    bool full = def.hp == def.maxHp;
     uint16_t d = battleDamage(atk, def, mv, crit, (uint8_t)(217 + random(39)));
+    // Sturdy: from full health, one hit can never be the last
+    if (dAb == AB_STURDY && full && d >= def.hp && def.hp > 1) {
+      d = def.hp - 1;
+      log.noteAbility(AB_STURDY, 1);
+    }
     total += d;
-    if (crit) log.crit = true;
+    if (crit) { log.crit = true; critTaken = true; }
     hurt(def, d);
     if (def.fainted()) { hits = h + 1; break; }
   }
   log.hits = hits;
   log.damage = total;
 
-  if (m.effect == EF_RECOIL && m.param > 0) hurt(atk, total / m.param ? total / m.param : 1);
+  bool noIndirect = atk.ability == AB_MAGIC_GUARD;
+  if (m.effect == EF_RECOIL && m.param > 0 && atk.ability != AB_ROCK_HEAD && !noIndirect)
+    hurt(atk, total / m.param ? total / m.param : 1);
   if (m.effect == EF_DRAIN && m.param > 0) heal(atk, total * m.param / 100);
   if (m.effect == EF_RECHARGE) atk.recharge = true;
 
   // --- secondary ailment. Never overwrites an existing one, and confusion is
   // tracked separately so it can stack with a real status, as in the games.
-  if (m.ailment != AIL_NONE && m.ailChance && !def.fainted() &&
-      random(100) < m.ailChance) {
-    if (m.ailment == AIL_CONFUSE) {
-      if (!def.confuseTurns) {
-        def.confuseTurns = 2 + random(3);
-        log.inflicted = AIL_CONFUSE;
+  // Sheer Force trades it for power; Shield Dust refuses it; Serene Grace
+  // doubles the odds.
+  uint16_t chance = m.ailChance;
+  if (atk.ability == AB_SERENE_GRACE) chance *= 2;
+  if (atk.ability == AB_SHEER_FORCE || dAb == AB_SHIELD_DUST) chance = 0;
+  if (m.ailment != AIL_NONE && chance && !def.fainted() && random(100) < chance) {
+    if (inflict(def, m.ailment, dAb)) {
+      log.inflicted = m.ailment;
+      // Synchronize hands a burn, paralysis or poison straight back
+      if (def.ability == AB_SYNCHRONIZE &&
+          (m.ailment == AIL_BURN || m.ailment == AIL_PARA || m.ailment == AIL_POISON) &&
+          inflict(atk, m.ailment, atk.ability))
+        log.noteAbility(AB_SYNCHRONIZE, 1);
+    }
+  }
+
+  // --- contact. TamaPoke's moves carry no contact flag, so a PHYSICAL hit is
+  // taken as contact -- true of almost every physical move in the games.
+  if (phys && total) {
+    uint8_t da = def.ability;   // the defender's reaction, not stopped by Mold Breaker
+    if (!atk.fainted() && random(100) < 30) {
+      uint8_t give = AIL_NONE;
+      if (da == AB_STATIC) give = AIL_PARA;
+      else if (da == AB_FLAME_BODY) give = AIL_BURN;
+      else if (da == AB_POISON_POINT) give = AIL_POISON;
+      else if (da == AB_EFFECT_SPORE) {
+        static const uint8_t SPORE[3] = { AIL_POISON, AIL_PARA, AIL_SLEEP };
+        if (!hasStab(atk.dex, T_GRASS)) give = SPORE[random(3)];   // grass is immune to spores
       }
-    } else if (def.ailment == AIL_NONE) {
-      // a type cannot be given the status it is made of
-      bool immune = (m.ailment == AIL_BURN && hasStab(def.dex, T_FIRE)) ||
-                    (m.ailment == AIL_FREEZE && hasStab(def.dex, T_ICE)) ||
-                    (m.ailment == AIL_POISON && hasStab(def.dex, T_POISON)) ||
-                    (m.ailment == AIL_PARA && hasStab(def.dex, T_ELECTRIC));
-      if (!immune) {
-        def.ailment = m.ailment;
-        if (m.ailment == AIL_SLEEP) def.ailTurns = 2 + random(3);
-        log.inflicted = m.ailment;
-      }
+      if (give != AIL_NONE && inflict(atk, give, atk.ability)) log.noteAbility(da, 1);
+    }
+    if (!atk.fainted() && !noIndirect && (da == AB_ROUGH_SKIN || da == AB_IRON_BARBS)) {
+      hurt(atk, fraction(atk, 8));
+      log.noteAbility(da, 1);
+    }
+    if (!atk.fainted() && !noIndirect && da == AB_AFTERMATH && def.fainted()) {
+      hurt(atk, fraction(atk, 4));
+      log.noteAbility(da, 1);
+    }
+    if (atk.ability == AB_POISON_TOUCH && !def.fainted() && random(100) < 30 &&
+        inflict(def, AIL_POISON, dAb))
+      log.noteAbility(AB_POISON_TOUCH, 0);
+  }
+
+  // --- the defender reacts to having been hit
+  if (!def.fainted() && total) {
+    uint8_t t = moveTypeOf(atk, m);
+    if (def.ability == AB_JUSTIFIED && t == T_DARK) {
+      bump(def, SI_ATK, 1); log.noteAbility(AB_JUSTIFIED, 1);
+    }
+    if (def.ability == AB_RATTLED && (t == T_BUG || t == T_GHOST || t == T_DARK)) {
+      bump(def, SI_SPE, 1); log.noteAbility(AB_RATTLED, 1);
+    }
+    if (def.ability == AB_WEAK_ARMOR && phys) {
+      bump(def, SI_DEF, -1); bump(def, SI_SPE, 2); log.noteAbility(AB_WEAK_ARMOR, 1);
+    }
+    if (def.ability == AB_ANGER_POINT && critTaken) {
+      def.stage[SI_ATK] = 6; log.noteAbility(AB_ANGER_POINT, 1);
+    }
+  }
+  // --- and the attacker on a knockout
+  if (def.fainted() && !atk.fainted()) {
+    if (atk.ability == AB_MOXIE) { bump(atk, SI_ATK, 1); log.noteAbility(AB_MOXIE, 0); }
+    if (atk.ability == AB_BEAST_BOOST) {
+      uint8_t best = 0;
+      for (uint8_t i = 1; i < SI_COUNT; i++) if (atk.base[i] > atk.base[best]) best = i;
+      bump(atk, best, 1);
+      log.noteAbility(AB_BEAST_BOOST, 0);
     }
   }
   log.targetFainted = def.fainted();
@@ -231,13 +526,27 @@ void battleAct(Combatant &atk, Combatant &def, uint8_t mv, TurnLog &log) {
 void battleEndTurn(Combatant &c, TurnLog &log) {
   log = TurnLog();
   if (c.fainted()) return;
-  if (c.ailment == AIL_BURN || c.ailment == AIL_POISON) {
-    uint16_t chip = c.maxHp / 16;
-    if (!chip) chip = 1;
+  if (c.ailment != AIL_NONE && c.ability == AB_SHED_SKIN && random(100) < 30) {
+    c.ailment = AIL_NONE;
+    c.ailTurns = 0;
+    log.noteAbility(AB_SHED_SKIN, 0);
+  }
+  if (c.ailment == AIL_POISON && c.ability == AB_POISON_HEAL) {
+    if (c.hp < c.maxHp) {
+      heal(c, fraction(c, 8));
+      log.healed = true;
+      log.noteAbility(AB_POISON_HEAL, 0);
+    }
+  } else if ((c.ailment == AIL_BURN || c.ailment == AIL_POISON) && c.ability != AB_MAGIC_GUARD) {
+    uint16_t chip = fraction(c, 16);
     hurt(c, chip);
     log.damage = chip;
     log.inflicted = c.ailment;
     log.targetFainted = c.fainted();
+  }
+  if (!c.fainted() && c.ability == AB_SPEED_BOOST && c.stage[SI_SPE] < 6) {
+    bump(c, SI_SPE, 1);
+    log.noteAbility(AB_SPEED_BOOST, 0);
   }
 }
 
@@ -264,11 +573,10 @@ uint8_t aiChooseMove(const Combatant &self, const Combatant &foe, bool smart) {
         int missing = (int)self.maxHp - self.hp;
         sc = (missing * 100 / (self.maxHp ? self.maxHp : 1)) - 30;
       } else if (m.effect == EF_STAGE) {
-        static const uint8_t BIT[SI_COUNT] = { ST_ATK, ST_DEF, ST_SPA, ST_SPD, ST_SPE };
         int stacked = 0, hit = 0;
         const Combatant &t = (m.target == TG_SELF) ? self : foe;
         for (int k = 0; k < SI_COUNT; k++)
-          if (m.statMask & BIT[k]) { stacked += t.stage[k] * (m.stages > 0 ? 1 : -1); hit++; }
+          if (m.statMask & STAGE_BIT[k]) { stacked += t.stage[k] * (m.stages > 0 ? 1 : -1); hit++; }
         if (!hit) hit = 1;
         // diminishing: +2 ATK is strong at stage 0, pointless at +6
         sc = 26 - (stacked * 12 / hit);
@@ -286,7 +594,8 @@ uint8_t aiChooseMove(const Combatant &self, const Combatant &foe, bool smart) {
       if (m.effect == EF_RECHARGE) sc -= dmg / 4; // a free turn for the foe
       if (m.effect == EF_RECOIL) sc -= dmg / 6;
       if (m.effect == EF_CHARGE) sc -= dmg / 3;   // a turn spent winding up
-      if (m.ailment != AIL_NONE && foe.ailment == AIL_NONE)
+      if (m.ailment != AIL_NONE && foe.ailment == AIL_NONE &&
+          self.ability != AB_SHEER_FORCE && !abilityBlocksAilment(foe.ability, m.ailment))
         sc += m.ailChance / 4;
     }
     if (sc > bestScore) { bestScore = (int16_t)sc; best = mv; }

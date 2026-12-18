@@ -1,5 +1,6 @@
 #include "pet.h"
 #include "nature.h"
+#include "ability.h"
 #include "avatars.h"
 #include "dex.h"
 #include "moves.h"
@@ -671,6 +672,9 @@ void Pet::rename(const char *name) {
 // term (IV x level / 100) is exactly the games'; the rest is TamaPoke's flat
 // base + level, so a newborn does not show single-digit stats.
 uint8_t Pet::nature() const { return natureOf(ivAtk, ivDef, ivSpe, ivHp); }
+uint8_t Pet::ability() const {
+  return isEgg() ? AB_NONE : abilityFor(speciesId, ivAtk, ivDef, ivSpe, ivHp);
+}
 
 uint16_t Pet::atkStat() const {
   return isEgg() ? 0 : creatureStat(DEX_TBL[speciesId].bAtk, ivAtk, level(), trAtk, nature(), NS_ATK);

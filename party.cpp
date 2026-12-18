@@ -1,5 +1,6 @@
 #include "party.h"
 #include "nature.h"
+#include "ability.h"
 #include <stdlib.h>
 #include <string.h>
 #include "dex.h"
@@ -157,6 +158,10 @@ void Party::releaseAt(uint8_t i) {
 // One formula for the live pet and a banked creature: creatureStat(), nature.cpp.
 uint8_t Party::natureOf(const PartyMon &m) const {
   return ::natureOf(m.ivAtk, m.ivDef, m.ivSpe, m.ivHp);
+}
+
+uint8_t Party::abilityOf(const PartyMon &m) const {
+  return m.empty() ? AB_NONE : abilityFor(m.dex, m.ivAtk, m.ivDef, m.ivSpe, m.ivHp);
 }
 
 uint16_t Party::atkOf(const PartyMon &m) const {

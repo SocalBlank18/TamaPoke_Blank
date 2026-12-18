@@ -3,6 +3,7 @@
 #include "pet.h"
 #include "party.h"
 #include "moves.h"
+#include "ability.h"
 
 // Turn resolution. Deliberately free of any UI or hardware so the whole thing
 // can be simulated headlessly -- see tools/emu.
@@ -27,6 +28,9 @@ struct Combatant {
   bool recharge = false;     // EF_RECHARGE spent this creature's next turn
   uint8_t charging = 0;      // EF_CHARGE move already wound up
   bool shiny = false;        // which sprite variant to stream
+  uint8_t ability = AB_NONE; // see ability.h; effects all live in battle.cpp
+  bool entered = false;      // switch-in abilities (Intimidate) have fired
+  bool loafing = false;      // Truant: acted last turn, so this one is lost
   char name[12] = "";
 
   bool fainted() const { return hp == 0; }
@@ -52,6 +56,14 @@ struct TurnLog {
   bool charged = false;    // spent the turn winding up
   bool healed = false;
   bool targetFainted = false;
+  // Abilities that visibly did something, in order, so the UI can name them:
+  // abil[i] is the ability, abilWho[i] is 0 for the one acting, 1 for its target.
+  uint8_t abil[2] = { AB_NONE, AB_NONE };
+  uint8_t abilWho[2] = { 0, 0 };
+  void noteAbility(uint8_t ab, uint8_t who) {
+    for (int i = 0; i < 2; i++)
+      if (abil[i] == AB_NONE) { abil[i] = ab; abilWho[i] = who; return; }
+  }
 };
 
 uint16_t stagedStat(uint16_t base, int8_t stage);
@@ -66,8 +78,20 @@ bool battleMovesFirst(const Combatant &a, uint8_t ma,
 // One creature's action. Applies damage, ailments, stat stages and recoil.
 void battleAct(Combatant &atk, Combatant &def, uint8_t mv, TurnLog &log);
 
-// Burn and poison chip damage, applied to one creature after both have acted.
+// Burn and poison chip damage, applied to one creature after both have acted,
+// and the end-of-turn abilities (Speed Boost, Shed Skin, Poison Heal).
 void battleEndTurn(Combatant &c, TurnLog &log);
+
+// Switch-in abilities (Intimidate, Download). Fires once per creature, the
+// first time it is called for it -- so the turn code calls it for both sides at
+// the top of every turn, and nobody has to remember the ten places a creature
+// can enter a battle. abilWho 0 = `in`, 1 = `foe`.
+void battleSwitchIn(Combatant &in, Combatant &foe, TurnLog &log);
+
+// The defender's ability that makes `mv` do nothing to it (Levitate, Volt
+// Absorb...), or AB_NONE. One answer for the damage formula, the turn and the
+// AI, so the AI cannot aim an Earthquake at a Gengar it thinks it can hit.
+uint8_t battleAbilityImmunity(const Combatant &atk, const Combatant &def, uint8_t mv);
 
 // Picks the attacker's move. `smart` is what separates hard mode from easy:
 // easy picks uniformly at random, hard reads the type chart, accuracy, whether

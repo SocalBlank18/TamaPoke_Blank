@@ -32,7 +32,7 @@ uint16_t linkBuildTag() {
     (uint16_t)MOVE_COUNT, (uint16_t)DEX_COUNT, (uint16_t)MOVE_SLOTS,
     (uint16_t)TRAINER_TEAM_MAX, (uint16_t)sizeof(LinkMon),
     (uint16_t)sizeof(LinkResult), (uint16_t)SI_COUNT,
-    (uint16_t)sizeof(TradePkt),
+    (uint16_t)sizeof(TradePkt), (uint16_t)ABILITY_COUNT,
   };
   for (uint16_t b : bits) { h ^= b; h *= 16777619u; }
   return (uint16_t)(h ^ (h >> 16));
@@ -48,6 +48,7 @@ void linkMonFrom(LinkMon &out, const Combatant &c) {
   for (int i = 0; i < SI_COUNT; i++) out.base[i] = c.base[i];
   for (int i = 0; i < MOVE_SLOTS; i++) out.moves[i] = c.moves[i];
   out.shiny = c.shiny ? 1 : 0;
+  out.ability = c.ability;
   snprintf(out.name, sizeof(out.name), "%s", c.name);
 }
 
@@ -64,6 +65,7 @@ void linkMonTo(Combatant &out, const LinkMon &m) {
   for (int i = 0; i < SI_COUNT; i++) out.base[i] = m.base[i] ? m.base[i] : 1;
   for (int i = 0; i < MOVE_SLOTS; i++) out.moves[i] = linkSafeMove(m.moves[i]);
   out.shiny = m.shiny != 0;
+  out.ability = m.ability < ABILITY_COUNT ? m.ability : AB_NONE;
   // NOT snprintf("%s"): a name off the wire need not be terminated, and reading
   // it as a C string would run off the end of the struct.
   uint8_t n = sizeof(out.name) - 1;

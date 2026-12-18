@@ -39,7 +39,7 @@
 
 // Version del firmware. Subir este numero en cada release (y manifest.json para
 // el instalador web). Se muestra en la pantalla de ajustes y por serie al arrancar.
-#define FW_VERSION "3.18"
+#define FW_VERSION "3.19"
 
 Arduino_DataBus *bus = new Arduino_ESP32QSPI(
   LCD_CS, LCD_SCLK, LCD_SDIO0, LCD_SDIO1, LCD_SDIO2, LCD_SDIO3);
@@ -1367,8 +1367,12 @@ void renderMonSheet(const PartyMon &m, bool fromBox) {
   gfx->setTextSize(1);
   gfx->setCursor(CX - (int)strlen(st) * 3, 300);
   gfx->print(st);
-  char nl[40];
+  // nature and ability on one line: the sheet has no room for two
+  char nl[64];
   natureLine(nl, sizeof(nl), party.natureOf(m));
+  uint8_t ab = party.abilityOf(m);
+  size_t k = strlen(nl);
+  snprintf(nl + k, sizeof(nl) - k, " / %s%s", abilityName(ab), abilityWorks(ab) ? "" : "*");
   gfx->setTextColor(d.accent);
   gfx->setCursor(CX - (int)strlen(nl) * 3, 311);
   gfx->print(nl);
@@ -2895,6 +2899,22 @@ void renderGame() {
 // (sin argumento por defecto: el generador de prototipos de Arduino los
 // descarta y las llamadas que lo omitan no compilarian)
 #define IV_NONE 0xFF
+// The ability, in the species' colour; one that does nothing here (weather and
+// field abilities) says so underneath rather than pretending.
+void drawAbilityLine(int y, uint8_t ab, uint16_t color) {
+  const char *nm = abilityName(ab);
+  gfx->setTextColor(abilityWorks(ab) ? color : UI_TRACK);
+  gfx->setTextSize(2);
+  gfx->setCursor(CX - (int)strlen(nm) * 6, y);
+  gfx->print(nm);
+  if (!abilityWorks(ab)) {
+    const char *why = T(S_ABIL_NOEFFECT);
+    gfx->setTextSize(1);
+    gfx->setCursor(CX - (int)strlen(why) * 3, y + 20);
+    gfx->print(why);
+  }
+}
+
 void drawCardStat(int y, const char *label, uint16_t val, uint16_t maxBar,
                   uint16_t color, uint8_t iv) {
   gfx->setTextColor(UI_INK);
@@ -3224,8 +3244,9 @@ void renderCardStats() {
   natureLine(nl, sizeof(nl), pet.nature());
   gfx->setTextColor(UI_INK);
   gfx->setTextSize(2);
-  gfx->setCursor(CX - (int)strlen(nl) * 6, 300);
+  gfx->setCursor(CX - (int)strlen(nl) * 6, 296);
   gfx->print(nl);
+  drawAbilityLine(320, pet.ability(), DEX_TBL[pet.speciesId].accent);
 
 }
 
@@ -3438,14 +3459,28 @@ static void btlSfxFor(const TurnLog &lg) {
   if (lg.move && MOVE_TBL[lg.move].cat == MC_STATUS && !lg.missed) sfxPlay(SFX_STATUS);
 }
 
+// "GYARADOS's INTIMIDATE!" for every ability the engine says fired.
+static void btlNarrateAbilities(const Combatant &actor, const Combatant &target,
+                                const TurnLog &lg) {
+  for (int i = 0; i < 2; i++)
+    if (lg.abil[i] != AB_NONE)
+      btlSay(T(S_BTL_ABILITY), lg.abilWho[i] ? target.name : actor.name,
+             abilityName(lg.abil[i]));
+}
+
 static void btlNarrate(const Combatant &actor, const Combatant &target, const TurnLog &lg) {
-  if (lg.skipped) return;
+  if (lg.skipped) { btlNarrateAbilities(actor, target, lg); return; }   // Truant
   btlSfxFor(lg);
   if (lg.hurtSelf) { btlSay(T(S_BTL_HURTSELF)); return; }
   if (lg.charged) { btlSay(T(S_BTL_USED), actor.name, MOVE_TBL[lg.move].name); return; }
   if (lg.move) btlSay(T(S_BTL_USED), actor.name, MOVE_TBL[lg.move].name);
   if (lg.missed) { btlSay(T(S_BTL_MISS), actor.name); return; }
-  if (lg.immune) { btlSay(T(S_BTL_IMMUNE)); return; }
+  if (lg.immune) {
+    // an ability that swallowed the move names itself instead of "no effect"
+    if (lg.abil[0] != AB_NONE) btlNarrateAbilities(actor, target, lg);
+    else btlSay(T(S_BTL_IMMUNE));
+    return;
+  }
   if (lg.crit) btlSay(T(S_BTL_CRIT));
   if (lg.damage && lg.effPct > 100) btlSay(T(S_BTL_SUPER));
   else if (lg.damage && lg.effPct < 100) btlSay(T(S_BTL_WEAK));
@@ -3454,7 +3489,10 @@ static void btlNarrate(const Combatant &actor, const Combatant &target, const Tu
                                      S_AIL_SLEEP, S_AIL_FREEZE, S_AIL_CONFUSE };
     if (lg.inflicted < 7) btlSay(T(S_BTL_STATUS), target.name, T(AIL_STR[lg.inflicted]));
   }
+  btlNarrateAbilities(actor, target, lg);
   if (lg.targetFainted) btlSay(T(S_BTL_FAINT), target.name);
+  // Rough Skin, Aftermath or recoil can knock out the one who attacked
+  if (&actor != &target && actor.fainted()) btlSay(T(S_BTL_FAINT), actor.name);
 }
 
 // Builds one opponent through Pet, so it gets the same stat formula and the
@@ -3718,6 +3756,12 @@ static void btlShipResult(uint8_t yourMove, uint8_t theirMove,
 // One exchange: both sides act in speed order, then burn/poison chip.
 static void btlResolve(uint8_t yourMove) {
   TurnLog lg;
+  // Switch-in abilities fire here, once per creature, rather than at each of
+  // the places a creature can be sent out -- one call cannot be forgotten.
+  battleSwitchIn(btlYou, btlFoe, lg);
+  btlNarrateAbilities(btlYou, btlFoe, lg);
+  battleSwitchIn(btlFoe, btlYou, lg);
+  btlNarrateAbilities(btlFoe, btlYou, lg);
   // Against another device the opponent's move comes off the wire, never from
   // the AI -- and the host is the only side that runs this at all.
   uint8_t foeMove;
@@ -3772,9 +3816,9 @@ static void btlResolve(uint8_t yourMove) {
   if (btlLink && btlLinkHost) btlShipResult(yourMove, foeMove, hp0You, hp0Foe);
   if (!btlYou.fainted() && !btlFoe.fainted()) {
     battleEndTurn(btlYou, lg);
-    if (lg.damage) btlNarrate(btlYou, btlYou, lg);
+    if (lg.damage || lg.abil[0]) btlNarrate(btlYou, btlYou, lg);
     battleEndTurn(btlFoe, lg);
-    if (lg.damage) btlNarrate(btlFoe, btlFoe, lg);
+    if (lg.damage || lg.abil[0]) btlNarrate(btlFoe, btlFoe, lg);
   }
   // Someone went down. The replacement is NOT swapped in here -- that made the
   // change instant and read as a jump cut. Flag it, let the sprite drop out of

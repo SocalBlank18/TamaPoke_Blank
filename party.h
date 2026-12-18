@@ -60,6 +60,7 @@ public:
 
   // combat stats of a party member, same formula as the live pet's
   uint8_t natureOf(const PartyMon &m) const;   // see nature.h
+  uint8_t abilityOf(const PartyMon &m) const;  // see ability.h
   uint16_t atkOf(const PartyMon &m) const;
   uint16_t defOf(const PartyMon &m) const;
   uint16_t speOf(const PartyMon &m) const;

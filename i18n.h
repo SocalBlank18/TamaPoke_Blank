@@ -141,10 +141,12 @@ enum StrId : uint8_t {
   // wild Pokemon
   S_WILD_HERE, S_WILD_APPEARS, S_WILD_BALL, S_WILD_THROW, S_WILD_FREE, S_WILD_CLOSE, S_WILD_GOT, S_WILD_TOPARTY, S_WILD_TOBOX, S_WILD_NOROOM, S_WILD_FAINTED, S_WILD_MENU,
   S_SWAP, S_SWAP_BUSY, S_SWAP_CARE,   // raising a party/box creature instead
+  S_BTL_ABILITY, S_ABIL_NOEFFECT,    // "<who>'s <ability>!", and a shown-only ability
   STR_COUNT
 };
 
 const char *T(StrId id);       // texto en el idioma activo
+const char *abilityName(uint8_t ab);    // ABILITY_COUNT, see ability.h
 const char *natureName(uint8_t n);      // NATURE_COUNT, see nature.h
 const char *natureStatName(int s);     // NatStat
 void natureLine(char *buf, size_t n, uint8_t nature);

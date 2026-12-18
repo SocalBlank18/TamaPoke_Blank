@@ -3,7 +3,7 @@
 [![Flash in browser](https://img.shields.io/badge/flash-in%20browser-FF6B00?logo=googlechrome&logoColor=white)](https://dylanpdao.github.io/TamaPoke/web/)
 [![MakerWorld](https://img.shields.io/badge/MakerWorld-3D%20case-00AE42?logo=bambulab&logoColor=white)](https://makerworld.com/es/models/2937822-tamapoke-a-pokemon-pokeball-tamagotchi)
 ![Board](https://img.shields.io/badge/board-ESP32--S3%20round%20AMOLED-E7352C?logo=espressif&logoColor=white)
-![Firmware](https://img.shields.io/badge/firmware-v3.18-8A2BE2)
+![Firmware](https://img.shields.io/badge/firmware-v3.19-8A2BE2)
 ![Code](https://img.shields.io/badge/code-MIT-blue)
 ![Languages](https://img.shields.io/badge/languages-6-FFCB05)
 [![Stars](https://img.shields.io/github/stars/DylanPDao/TamaPoke?style=flat&logo=github&color=yellow)](https://github.com/DylanPDao/TamaPoke/stargazers)
@@ -356,6 +356,47 @@ The diagonal (Hardy, Docile, Serious, Bashful, Quirky) is neutral.
   about 1 time in 14,000; it then gets Hardy.
 - As an example, an Adamant Charizard at L50 goes from ATK 134 to **147** and SP.ATK
   159 to **143**. That's worth checking before you choose its moves.
+
+### Abilities (v3.19)
+
+Every creature has an **ability**. It's shown on the BATTLE page of its card (under the
+nature) and on a banked creature's sheet, and it's announced in battle when it does
+something (`GYARADOS's INTIMIDATE!`).
+
+- **Which one:** a species' abilities come from PokeAPI's data (`tools/gen_abilities.py`).
+  When a species has two that work here, each creature gets one of them, decided by its
+  IVs. Like the nature, it's never stored. Existing creatures got one when you updated,
+  and it stays the same when the creature is evolved, banked, raised or traded.
+- **Hidden abilities** are used only when none of a species' regular abilities works in
+  TamaPoke.
+- **673 of 809 species** (83 %) have one that works in battle. The other 136 only have
+  weather or field abilities, such as Chlorophyll, Swift Swim, Pressure, Keen Eye and
+  Run Away. There's no weather here, so those show the ability greyed out with *no effect
+  in battle*, rather than inventing an effect for them.
+- **Contact:** moves carry no contact flag, so every physical move counts as contact for
+  Static, Rough Skin and similar abilities. That's true of almost every physical move in
+  the games.
+- **Switch-in abilities** (Intimidate, Download) fire at the start of the first turn a
+  creature is out, once per battle each.
+- Gym, Elite 4 and Tower foes have their species' abilities too. Each always gets the same
+  one of its two, because their IVs are all equal.
+- **Steel and Poison types can't be poisoned**, from any source.
+
+What the 93 working abilities do:
+
+| group | abilities |
+|---|---|
+| ×1.5 to their type below ⅓ HP | Overgrow (grass), Blaze (fire), Torrent (water), Swarm (bug) |
+| stronger attacks | Huge Power / Pure Power (physical ×2), Hustle (physical ×1.5, physical accuracy ×0.8), Guts (physical ×1.5 when statused, and no burn penalty), Technician (moves of power ≤ 60 ×1.5), Adaptability (STAB ×2 instead of ×1.5), Sheer Force (×1.3 for moves with a side effect, which then never happens), Reckless (recoil moves ×1.2), Iron Fist (punches ×1.2), Strong Jaw (BITE, CRUNCH ×1.5), Tinted Lens (resisted hits ×2), Sniper (crits ×3), Super Luck (crit chance 1 in 8), Normalize (every move is NORMAL, ×1.2) |
+| ignoring the rules | Scrappy (NORMAL and FIGHTING hit GHOST; also blocks Intimidate), Unaware (ignores the other side's stat stages), Mold Breaker (ignores the target's defensive ability), No Guard (nothing misses, either way), Compound Eyes (accuracy ×1.3) |
+| immune, and gains from it | Levitate (GROUND), Flash Fire (FIRE), Water Absorb / Dry Skin (WATER, heal ¼), Volt Absorb (ELECTRIC, heal ¼), Lightning Rod (ELECTRIC, +1 SP.ATK), Storm Drain (WATER, +1 SP.ATK), Motor Drive (ELECTRIC, +1 SPEED), Sap Sipper (GRASS, +1 ATK), Wonder Guard (only super-effective hits land) |
+| taking less | Thick Fat (fire and ice ×0.5), Heatproof (fire ×0.5), Multiscale (×0.5 at full HP), Filter / Solid Rock / Prism Armor (super-effective ×0.75), Fur Coat (physical defence ×2), Marvel Scale (defence ×1.5 when statused), Battle Armor / Shell Armor (no crits), Sturdy (survives one hit from full HP with 1 HP) |
+| no indirect damage | Magic Guard (no recoil, burn or poison damage, Rough Skin or Aftermath), Rock Head (no recoil) |
+| punish contact (30 %) | Static (paralysis), Flame Body (burn), Poison Point (poison), Effect Spore (poison, paralysis or sleep; GRASS types are immune), Poison Touch (the attacker poisons the target) |
+| punish contact (always) | Rough Skin / Iron Barbs (attacker loses ⅛ max HP), Aftermath (fainting from a contact hit costs the attacker ¼) |
+| status | Synchronize (passes burn, paralysis or poison back), Limber (no paralysis), Insomnia / Vital Spirit / Sweet Veil (no sleep), Immunity (no poison), Water Veil (no burn), Magma Armor (no freeze), Own Tempo (no confusion; blocks Intimidate), Shield Dust (no side effects from moves), Serene Grace (side-effect chances ×2), Shed Skin (30 % cure each turn end), Poison Heal (poison heals ⅛ per turn instead), Early Bird (wakes twice as fast) |
+| stats | Intimidate (foe ATK −1 on entry), Download (+1 ATK or SP.ATK depending on the foe's weaker defence), Clear Body / White Smoke / Full Metal Body (stats can't be lowered by the foe), Hyper Cutter (ATK can't be lowered), Big Pecks (DEF can't be lowered), Inner Focus / Oblivious (block Intimidate), Defiant (+2 ATK when a stat is lowered), Competitive (+2 SP.ATK when a stat is lowered), Contrary (every stat change is reversed), Moxie (+1 ATK on a KO), Beast Boost (+1 to its best stat on a KO), Justified (+1 ATK when hit by DARK), Rattled (+1 SPEED when hit by BUG, GHOST or DARK), Weak Armor (physical hit: DEF −1, SPEED +2), Anger Point (a crit taken maxes ATK), Speed Boost (+1 SPEED each turn end) |
+| turn order | Quick Feet (SPEED ×1.5 when statused, no paralysis penalty), Stall (always moves last), Prankster (status moves first), Truant (acts only every other turn), Tangled Feet (attacks on it ×0.75 accuracy while confused), Skill Link (multi-hit moves always hit 5 times) |
 
 The `(IV × level)/100` term is the **real formula from Gen III onward** — a perfect
 IV is worth +31 at level 100. But IVs do a second job here that they don't do in
