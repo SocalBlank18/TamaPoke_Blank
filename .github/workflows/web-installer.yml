@@ -28,8 +28,16 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    # arduino-cli only builds a sketch whose folder matches its .ino, so the
+    # code is checked out into TamaPoke/ whatever this repository is called
+    # (a fork named TamaPoke_Blank failed here).
+    defaults:
+      run:
+        working-directory: TamaPoke
     steps:
       - uses: actions/checkout@v4
+        with:
+          path: TamaPoke
 
       - name: Tools
         run: sudo apt-get update -q && sudo apt-get install -yq libsdl2-dev
@@ -43,7 +51,7 @@ jobs:
           path: |
             ~/.arduino15
             ~/Arduino/libraries
-          key: arduino-${{ hashFiles('tools/ci_build.sh') }}
+          key: arduino-${{ hashFiles('TamaPoke/tools/ci_build.sh') }}
 
       - name: Build the firmware
         run: bash tools/ci_build.sh
