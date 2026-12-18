@@ -22,7 +22,7 @@ FQBN="esp32:esp32:esp32s3:CDCOnBoot=cdc,FlashSize=16M,PSRAM=opi,PartitionScheme=
 
 # arduino-cli insists the sketch folder is named after the .ino
 SKETCH="$(basename "$ROOT")"
-[ -f "$ROOT/$SKETCH.ino" ] || { echo "the repo folder must be named TamaPoke (it is $SKETCH)" >&2; exit 1; }
+[ -f "$ROOT/$SKETCH.ino" ] || { echo "the repo folder must be named TamaPoke (it is $SKETCH): clone it as TamaPoke, or see the checkout path in .github/workflows/web-installer.yml" >&2; exit 1; }
 
 echo "== ESP32 core $CORE_VERSION"
 # The index is only needed to install; a cached core skips the download.
