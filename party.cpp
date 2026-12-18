@@ -1,4 +1,5 @@
 #include "party.h"
+#include "nature.h"
 #include <stdlib.h>
 #include <string.h>
 #include "dex.h"
@@ -153,29 +154,27 @@ void Party::releaseAt(uint8_t i) {
   save();
 }
 
-// Mirrors calcStat() in pet.cpp: base + level + IV contribution + training.
-// Kept in step with it by hand; there is no shared home for it that both the
-// live pet and a frozen party member could use without dragging Pet in here.
-static uint16_t calcStat(uint8_t base, uint8_t iv, uint16_t lvl, uint8_t tr) {
-  return (uint16_t)base + lvl + (uint32_t)iv * lvl / 100 + tr;
+// One formula for the live pet and a banked creature: creatureStat(), nature.cpp.
+uint8_t Party::natureOf(const PartyMon &m) const {
+  return ::natureOf(m.ivAtk, m.ivDef, m.ivSpe, m.ivHp);
 }
 
 uint16_t Party::atkOf(const PartyMon &m) const {
-  return m.empty() ? 0 : calcStat(DEX_TBL[m.dex].bAtk, m.ivAtk, m.level, m.trAtk);
+  return m.empty() ? 0 : creatureStat(DEX_TBL[m.dex].bAtk, m.ivAtk, m.level, m.trAtk, natureOf(m), NS_ATK);
 }
 uint16_t Party::defOf(const PartyMon &m) const {
-  return m.empty() ? 0 : calcStat(DEX_TBL[m.dex].bDef, m.ivDef, m.level, m.trDef);
+  return m.empty() ? 0 : creatureStat(DEX_TBL[m.dex].bDef, m.ivDef, m.level, m.trDef, natureOf(m), NS_DEF);
 }
 uint16_t Party::speOf(const PartyMon &m) const {
-  return m.empty() ? 0 : calcStat(DEX_TBL[m.dex].bSpe, m.ivSpe, m.level, m.trSpe);
+  return m.empty() ? 0 : creatureStat(DEX_TBL[m.dex].bSpe, m.ivSpe, m.level, m.trSpe, natureOf(m), NS_SPE);
 }
 uint16_t Party::vitOf(const PartyMon &m) const {
-  return m.empty() ? 0 : calcStat(DEX_TBL[m.dex].bHp, m.ivHp, m.level, 10);
+  return m.empty() ? 0 : creatureStat(DEX_TBL[m.dex].bHp, m.ivHp, m.level, 10, natureOf(m), NS_HP);
 }
 // Special reuses the physical IV and training, same rule as Pet::spaStat().
 uint16_t Party::spaOf(const PartyMon &m) const {
-  return m.empty() ? 0 : calcStat(DEX_TBL[m.dex].bSpA, m.ivAtk, m.level, m.trAtk);
+  return m.empty() ? 0 : creatureStat(DEX_TBL[m.dex].bSpA, m.ivAtk, m.level, m.trAtk, natureOf(m), NS_SPA);
 }
 uint16_t Party::spdOf(const PartyMon &m) const {
-  return m.empty() ? 0 : calcStat(DEX_TBL[m.dex].bSpD, m.ivDef, m.level, m.trDef);
+  return m.empty() ? 0 : creatureStat(DEX_TBL[m.dex].bSpD, m.ivDef, m.level, m.trDef, natureOf(m), NS_SPD);
 }

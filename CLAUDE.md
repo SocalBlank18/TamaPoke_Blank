@@ -16,6 +16,7 @@ Personal, non-commercial fan project. Code MIT; sprites CC BY-NC (PMD SpriteColl
 | `trade.cpp/.h` | Trading: one gossiped state packet, a two-phase commit, and the NVS journal that survives a power cut. No UI, no radio |
 | `tower.cpp/.h` | Battle Tower opponents: who is eligible, the IV ramp, a Champion every 7th battle. The run itself is in the sketch |
 | `wild.cpp/.h` | Wild Pokemon: who visits (weights, night types, evolved forms by level) and the catch formula. The battle is in the sketch; the daily count is `Pet::wildLeft/spendWild` |
+| `nature.cpp/.h` | Natures, derived from the IVs (never stored), and `creatureStat()` -- the ONE stat formula `Pet` and `Party` both call. Equal IVs = neutral, which keeps every trainer/tower foe unchanged |
 | `i18n.cpp/.h` | 6-language string table (ES/EN/FR/DE/IT/PT) |
 | `audio.cpp/.h` | ES8311 codec over I2S |
 | `rtcbat.cpp/.h` | PCF85063 RTC + AXP2101 battery/PMU/PWR button |

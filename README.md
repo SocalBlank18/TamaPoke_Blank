@@ -3,7 +3,7 @@
 [![Flash in browser](https://img.shields.io/badge/flash-in%20browser-FF6B00?logo=googlechrome&logoColor=white)](https://dylanpdao.github.io/TamaPoke/web/)
 [![MakerWorld](https://img.shields.io/badge/MakerWorld-3D%20case-00AE42?logo=bambulab&logoColor=white)](https://makerworld.com/es/models/2937822-tamapoke-a-pokemon-pokeball-tamagotchi)
 ![Board](https://img.shields.io/badge/board-ESP32--S3%20round%20AMOLED-E7352C?logo=espressif&logoColor=white)
-![Firmware](https://img.shields.io/badge/firmware-v3.17-8A2BE2)
+![Firmware](https://img.shields.io/badge/firmware-v3.18-8A2BE2)
 ![Code](https://img.shields.io/badge/code-MIT-blue)
 ![Languages](https://img.shields.io/badge/languages-6-FFCB05)
 [![Stars](https://img.shields.io/github/stars/DylanPDao/TamaPoke?style=flat&logo=github&color=yellow)](https://github.com/DylanPDao/TamaPoke/stargazers)
@@ -325,8 +325,37 @@ Every pet rolls four **IVs** (individual values, 0–31) at hatch — ATK / DEF 
 VIT — that never change and make each one genuinely unique:
 
 ```
-stat = base + level + (IV × level)/100 + training
+stat = base + level + (IV × level)/100 + training,  then × nature
 ```
+
+**Natures** (v3.18). Every creature has one of the games' 25 natures. It raises one
+stat by **10 %** and lowers another by **10 %** (rounded down). Five are neutral, and
+HP is never affected. The nature is shown on the creature's BATTLE card page and on a
+banked creature's sheet, as for example `ADAMANT +ATK -SP.A`.
+
+| raises ↓ / lowers → | ATK | DEF | SPD | SP.ATK | SP.DEF |
+|---|---|---|---|---|---|
+| **ATK** | Hardy | Lonely | Brave | Adamant | Naughty |
+| **DEF** | Bold | Docile | Relaxed | Impish | Lax |
+| **SPD** | Timid | Hasty | Serious | Jolly | Naive |
+| **SP.ATK** | Modest | Mild | Quiet | Bashful | Rash |
+| **SP.DEF** | Calm | Gentle | Sassy | Careful | Quirky |
+
+The diagonal (Hardy, Docile, Serious, Bashful, Quirky) is neutral.
+
+- **It comes from the IVs, so it is never stored.** Every creature you already have
+  got one when you updated, and it doesn't change when the creature evolves, is
+  banked or boxed, is brought back, is raised again, or is traded. Both boards in a
+  trade work out the same nature. You can't choose or change it.
+- **All 25 are equally likely**: each comes up 4.0 % ± 0.1 % across all possible IV
+  sets.
+- **Gym leaders, the Elite 4 and the Battle Tower are unaffected.** They're built
+  with four equal IVs, and equal IVs always give a neutral nature, so every difficulty
+  number below is unchanged. **Wild Pokémon do have natures**, since they roll their
+  IVs like an egg does, and a caught one keeps its nature. A hatched creature has four equal IVs
+  about 1 time in 14,000; it then gets Hardy.
+- As an example, an Adamant Charizard at L50 goes from ATK 134 to **147** and SP.ATK
+  159 to **143**. That's worth checking before you choose its moves.
 
 The `(IV × level)/100` term is the **real formula from Gen III onward** — a perfect
 IV is worth +31 at level 100. But IVs do a second job here that they don't do in

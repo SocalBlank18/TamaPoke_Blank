@@ -1,4 +1,5 @@
 #include "pet.h"
+#include "nature.h"
 #include "avatars.h"
 #include "dex.h"
 #include "moves.h"
@@ -665,37 +666,34 @@ void Pet::rename(const char *name) {
   save();
 }
 
-// La aportacion del IV (IV x nivel / 100) es exactamente la de los juegos de
-// 3a generacion en adelante: un IV perfecto vale +31 a nivel 100. El resto de
-// la formula es la de TamaPoke (base plana + nivel) y no la de los juegos: con
-// el x nivel/100 canonico sobre la base, un bicho recien nacido mostraria
-// stats de un solo digito, que en una pantalla de mascota parece un error.
-static uint16_t calcStat(uint8_t base, uint8_t iv, uint8_t lvl, uint8_t tr) {
-  return (uint16_t)base + lvl + (uint16_t)iv * lvl / 100 + tr;
-}
+// The stat formula lives in nature.cpp now (creatureStat), shared with
+// party.cpp so the live pet and a banked creature cannot disagree. Its IV
+// term (IV x level / 100) is exactly the games'; the rest is TamaPoke's flat
+// base + level, so a newborn does not show single-digit stats.
+uint8_t Pet::nature() const { return natureOf(ivAtk, ivDef, ivSpe, ivHp); }
 
 uint16_t Pet::atkStat() const {
-  return isEgg() ? 0 : calcStat(DEX_TBL[speciesId].bAtk, ivAtk, level(), trAtk);
+  return isEgg() ? 0 : creatureStat(DEX_TBL[speciesId].bAtk, ivAtk, level(), trAtk, nature(), NS_ATK);
 }
 uint16_t Pet::defStat() const {
-  return isEgg() ? 0 : calcStat(DEX_TBL[speciesId].bDef, ivDef, level(), trDef);
+  return isEgg() ? 0 : creatureStat(DEX_TBL[speciesId].bDef, ivDef, level(), trDef, nature(), NS_DEF);
 }
 uint16_t Pet::speStat() const {
-  return isEgg() ? 0 : calcStat(DEX_TBL[speciesId].bSpe, ivSpe, level(), trSpe);
+  return isEgg() ? 0 : creatureStat(DEX_TBL[speciesId].bSpe, ivSpe, level(), trSpe, nature(), NS_SPE);
 }
 // la vitalidad no se entrena (no hay nada que la suba), asi que lleva un +10
 // fijo en lugar del entrenamiento, igual que el +Nivel+10 del HP en los juegos
 uint16_t Pet::vitStat() const {
-  return isEgg() ? 0 : calcStat(DEX_TBL[speciesId].bHp, ivHp, level(), 10);
+  return isEgg() ? 0 : creatureStat(DEX_TBL[speciesId].bHp, ivHp, level(), 10, nature(), NS_HP);
 }
 // Special reuses the physical IV and training against the species' special base
 // stat, which is what keeps Alakazam (50 Atk / 135 SpA) a real attacker without
 // adding IVs or migrating saves.
 uint16_t Pet::spaStat() const {
-  return isEgg() ? 0 : calcStat(DEX_TBL[speciesId].bSpA, ivAtk, level(), trAtk);
+  return isEgg() ? 0 : creatureStat(DEX_TBL[speciesId].bSpA, ivAtk, level(), trAtk, nature(), NS_SPA);
 }
 uint16_t Pet::spdStat() const {
-  return isEgg() ? 0 : calcStat(DEX_TBL[speciesId].bSpD, ivDef, level(), trDef);
+  return isEgg() ? 0 : creatureStat(DEX_TBL[speciesId].bSpD, ivDef, level(), trDef, nature(), NS_SPD);
 }
 
 // ---------- moves ----------

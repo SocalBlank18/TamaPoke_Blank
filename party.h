@@ -59,6 +59,7 @@ public:
   void swapPartyBox(uint8_t partyIdx, uint8_t boxIdx);
 
   // combat stats of a party member, same formula as the live pet's
+  uint8_t natureOf(const PartyMon &m) const;   // see nature.h
   uint16_t atkOf(const PartyMon &m) const;
   uint16_t defOf(const PartyMon &m) const;
   uint16_t speOf(const PartyMon &m) const;

@@ -1,4 +1,6 @@
 #include "i18n.h"
+#include "nature.h"
+#include <stdio.h>
 #include "pet.h"        // MED_COUNT
 #include <Preferences.h>
 
@@ -300,10 +302,41 @@ static const char *const MED_DSC[LANG_COUNT][MED_COUNT] = {
     "SEQ 7 DIAS", "LACO MAX", "FORMA FINAL", "EM FORMA" },
 };
 
+// Natures [language][nature], in the games' order (see nature.h). ES, FR, DE and
+// IT are the official names with the accents removed (KUEHN, MAESSIG). There is
+// no official Portuguese translation of natures, so PT is our own.
+static const char *const NAT_NAME[LANG_COUNT][NATURE_COUNT] = {
+  { "FUERTE", "HURANA", "AUDAZ", "FIRME", "PICARA", "OSADA", "DOCIL", "PLACIDA", "AGITADA", "FLOJA", "MIEDOSA", "ACTIVA", "SERIA", "ALEGRE", "INGENUA", "MODESTA", "AFABLE", "MANSA", "TIMIDA", "ALOCADA", "SERENA", "AMABLE", "GROSERA", "CAUTA", "RARA" },
+  { "HARDY", "LONELY", "BRAVE", "ADAMANT", "NAUGHTY", "BOLD", "DOCILE", "RELAXED", "IMPISH", "LAX", "TIMID", "HASTY", "SERIOUS", "JOLLY", "NAIVE", "MODEST", "MILD", "QUIET", "BASHFUL", "RASH", "CALM", "GENTLE", "SASSY", "CAREFUL", "QUIRKY" },
+  { "HARDI", "SOLO", "BRAVE", "RIGIDE", "MAUVAIS", "ASSURE", "DOCILE", "RELAX", "MALIN", "LACHE", "TIMIDE", "PRESSE", "SERIEUX", "JOVIAL", "NAIF", "MODESTE", "DOUX", "DISCRET", "PUDIQUE", "FOUFOU", "CALME", "GENTIL", "MALPOLI", "PRUDENT", "BIZARRE" },
+  { "ROBUST", "SOLO", "MUTIG", "HART", "FRECH", "KUEHN", "SANFT", "LOCKER", "PFIFFIG", "LASCH", "SCHEU", "HASTIG", "ERNST", "FROH", "NAIV", "MAESSIG", "MILD", "RUHIG", "ZAGHAFT", "HITZIG", "STILL", "ZART", "FORSCH", "SACHT", "KAUZIG" },
+  { "ARDITA", "SCHIVA", "AUDACE", "DECISA", "BIRBONA", "SICURA", "DOCILE", "PLACIDA", "SCALTRA", "FIACCA", "TIMIDA", "LESTA", "SERIA", "ALLEGRA", "INGENUA", "MODESTA", "MITE", "QUIETA", "RITROSA", "ARDENTE", "CALMA", "GENTILE", "VIVACE", "CAUTA", "FURBA" },
+  { "ROBUSTO", "SOLITARIO", "CORAJOSO", "FIRME", "TRAVESSO", "OUSADO", "DOCIL", "RELAXADO", "MALANDRO", "DESLEIXADO", "TIMIDO", "APRESSADO", "SERIO", "ALEGRE", "INGENUO", "MODESTO", "SUAVE", "CALADO", "ACANHADO", "IMPRUDENTE", "CALMO", "GENTIL", "ATREVIDO", "CUIDADOSO", "PECULIAR" },
+};
+// The five stats a nature can touch, short: ATK DEF SPEED SP.ATK SP.DEF.
+static const char *const NAT_STAT[LANG_COUNT][NS_COUNT] = {
+  { "ATQ", "DEF", "VEL", "AT.E", "DF.E" },
+  { "ATK", "DEF", "SPD", "SP.A", "SP.D" },
+  { "ATQ", "DEF", "VIT", "A.SP", "D.SP" },
+  { "ANG", "VER", "INI", "SP.A", "SP.V" },
+  { "ATT", "DIF", "VEL", "A.SP", "D.SP" },
+  { "ATQ", "DEF", "VEL", "AT.E", "DF.E" },
+};
+
 const char *T(StrId id) { return STRINGS[gLang][id]; }
 const char *medalName(int i)  { return MED_NAME[gLang][i]; }
 const char *medalLabel(int i) { return MED_LBL[gLang][i]; }
 const char *medalDesc(int i)  { return MED_DSC[gLang][i]; }
+const char *natureName(uint8_t n) { return NAT_NAME[gLang][n % NATURE_COUNT]; }
+const char *natureStatName(int s) {
+  return (s >= 0 && s < NS_COUNT) ? NAT_STAT[gLang][s] : "";
+}
+// "ADAMANT +ATK -SP.A", or just the name for a neutral one.
+void natureLine(char *buf, size_t n, uint8_t nat) {
+  if (natureNeutral(nat)) snprintf(buf, n, "%s", natureName(nat));
+  else snprintf(buf, n, "%s +%s -%s", natureName(nat),
+                natureStatName(natureUp(nat)), natureStatName(natureDown(nat)));
+}
 
 void loadLang() {
   Preferences p;
