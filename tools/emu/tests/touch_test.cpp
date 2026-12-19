@@ -297,6 +297,12 @@ int main(int argc, char **argv) {
   while (battleOpen && taps < 200) {
     taps++;
     if (btlMsgCount) { click(233, 320); continue; }
+    // This checks the CHAIN and the BADGE, not whether a level-capped fight is
+    // winnable -- that is luck (it lost 5 seeds in 20 before abilities existed,
+    // and passed only because the one seed used happened to win). Kept at full
+    // health, as ladder_test does, so it tests the screen and not the dice.
+    btlYou.hp = btlYou.maxHp;
+    btlYou.ailment = AIL_NONE;
     int slot = -1;
     for (int i = 0; i < MOVE_SLOTS; i++) if (btlYou.moves[i]) { slot = i; break; }
     if (slot < 0) break;

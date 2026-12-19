@@ -364,9 +364,14 @@ nature) and on a banked creature's sheet, and it's announced in battle when it d
 something (`GYARADOS's INTIMIDATE!`).
 
 - **Which one:** a species' abilities come from PokeAPI's data (`tools/gen_abilities.py`).
-  When a species has two that work here, each creature gets one of them, decided by its
-  IVs. Like the nature, it's never stored. Existing creatures got one when you updated,
-  and it stays the same when the creature is evolved, banked, raised or traded.
+  When a species has two that work here, each creature gets one of them **at random**,
+  50/50, when it hatches or when you meet it in the wild. It's then saved with the
+  creature, so it never changes: it stays the same when the creature is evolved, banked,
+  boxed, raised again or traded, and a wild Pokémon you catch keeps the ability it fought
+  with. If a creature evolves into a species with two abilities, it keeps the matching one.
+- **Creatures from before v3.19** get an ability rolled once, the first time the new
+  firmware starts. For party and box Pokémon this waits until any trade interrupted by a
+  power cut has finished.
 - **Hidden abilities** are used only when none of a species' regular abilities works in
   TamaPoke.
 - **673 of 809 species** (83 %) have one that works in battle. The other 136 only have
@@ -378,8 +383,8 @@ something (`GYARADOS's INTIMIDATE!`).
   the games.
 - **Switch-in abilities** (Intimidate, Download) fire at the start of the first turn a
   creature is out, once per battle each.
-- Gym, Elite 4 and Tower foes have their species' abilities too. Each always gets the same
-  one of its two, because their IVs are all equal.
+- Gym, Elite 4, Tower and wild foes have their species' abilities too, rolled at random
+  each battle.
 - **Steel and Poison types can't be poisoned**, from any source.
 
 What the 93 working abilities do:

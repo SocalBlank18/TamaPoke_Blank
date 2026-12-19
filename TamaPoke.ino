@@ -762,6 +762,10 @@ void setup() {
   // A trade the power cut short is finished here, before any screen can show a
   // party that is half of one thing and half of the other.
   if (trade.load(tradeFlash)) pet.registerTraded(trade.got.dex, trade.got.shiny);
+  // Banked creatures from before abilities get theirs only now, and only with
+  // no trade outstanding: recovery finds a traded creature by comparing whole
+  // records, so changing one first could make it land twice.
+  if (!trade.busy()) party.rollMissingAbilities();
   sdBegin();
   thumbs.load();
 
@@ -1141,6 +1145,7 @@ void handleSerial() {
         m.level = 50;
         m.ivAtk = m.ivDef = m.ivSpe = m.ivHp = 20;
         m.trAtk = m.trDef = m.trSpe = 50;
+        m.abil = abilityRollSlot();
         Serial.println(party.add(m) ? "added" : "party full");
       }
     }
@@ -5489,6 +5494,8 @@ static void wildCaught() {
   m.ivSpe = wildCur.ivSpe; m.ivHp = wildCur.ivHp;
   m.shiny = btlFoe.shiny ? 1 : 0;
   for (int i = 0; i < MOVE_SLOTS; i++) m.moves[i] = btlFoe.moves[i];
+  // the ability it just fought with is the one you keep
+  m.abil = abilitySlotOf(m.dex, btlFoe.ability);
   bool toParty = party.add(m);
   if (!toParty) party.boxAdd(m);
   pet.registerTraded(m.dex, m.shiny);   // caught counts for the Pokedex, like traded

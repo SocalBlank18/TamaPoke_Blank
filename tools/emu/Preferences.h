@@ -19,6 +19,7 @@ public:
   void end() {}
   void clear() { kv.clear(); }
   bool isKey(const char *k) { return kv.count(k) != 0; }
+  bool remove(const char *k) { return kv.erase(k) != 0; }   // as the real one
 
   template <typename T> void putT(const char *k, T v) {
     std::vector<uint8_t> b(sizeof(T));

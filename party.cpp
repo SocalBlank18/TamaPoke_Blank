@@ -71,6 +71,19 @@ void Party::begin() {
         memcpy(box, tmp, sizeof(box));
       free(tmp);
     }
+  } else if (boxStored && boxStored % BOX_SLOTS == 0 && boxStored < sizeof(box)) {
+    // An older, SHORTER record (PartyMon grew `abil` in v3.19). The party above
+    // has always migrated this way; the box did not, so growing the struct
+    // would have loaded every player's box as empty.
+    size_t oldStride = boxStored / BOX_SLOTS;
+    uint8_t *old = (uint8_t *)malloc(boxStored);
+    if (old) {
+      if (prefs.getBytes("box", old, boxStored) == boxStored)
+        for (int i = 0; i < BOX_SLOTS; i++)
+          memcpy(&box[i], old + i * oldStride, oldStride);
+      free(old);
+      boxSave();   // rewrite in the current layout so this only happens once
+    }
   }
   for (auto &s : box) {
     if (s.dex < 1 || s.dex > DEX_COUNT) s.dex = 0;
@@ -161,7 +174,16 @@ uint8_t Party::natureOf(const PartyMon &m) const {
 }
 
 uint8_t Party::abilityOf(const PartyMon &m) const {
-  return m.empty() ? AB_NONE : abilityFor(m.dex, m.ivAtk, m.ivDef, m.ivSpe, m.ivHp);
+  return m.empty() ? AB_NONE : abilityFor(m.dex, m.abil);
+}
+
+uint8_t Party::rollMissingAbilities() {
+  uint8_t n = 0, nb = 0;
+  for (auto &s : slots) if (!s.empty() && (s.abil < 1 || s.abil > 2)) { s.abil = abilityRollSlot(); n++; }
+  for (auto &s : box)   if (!s.empty() && (s.abil < 1 || s.abil > 2)) { s.abil = abilityRollSlot(); nb++; }
+  if (n) save();
+  if (nb) boxSave();
+  return n + nb;
 }
 
 uint16_t Party::atkOf(const PartyMon &m) const {

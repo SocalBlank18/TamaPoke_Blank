@@ -7,6 +7,8 @@
 #include "party.h"
 #include "battle.h"
 #include "link.h"
+#include "trade.h"
+#include <cstddef>
 #include "ability.h"
 #include "i18n.h"
 #include "dex.h"
@@ -64,29 +66,129 @@ int main() {
      SPECIES_ABILITY[94][0] != AB_LEVITATE,
      "spot check: CHARIZARD Blaze, GYARADOS Intimidate, GENGAR not Levitate (modern data)");
 
-  // a two-ability species really hands out both, and never anything else
-  int16_t two = 0;
-  for (int d = 1; d <= DEX_COUNT && !two; d++) if (SPECIES_ABILITY[d][1] != AB_NONE) two = d;
+  // ---- which of the two: rolled at random, NOT derived from the IVs ----
+  int16_t two = 0, one = 0;
+  for (int d = 1; d <= DEX_COUNT && (!two || !one); d++) {
+    if (!two && SPECIES_ABILITY[d][1] != AB_NONE) two = d;
+    if (!one && SPECIES_ABILITY[d][1] == AB_NONE) one = d;
+  }
+  ck(abilityFor(two, 1) == SPECIES_ABILITY[two][0] && abilityFor(two, 2) == SPECIES_ABILITY[two][1],
+     "slot 1 and slot 2 name the species' two abilities");
+  ck(abilityFor(one, 2) == SPECIES_ABILITY[one][0] && abilityFor(two, 0) == SPECIES_ABILITY[two][0],
+     "slot 2 on a one-ability species, and an unrolled 0, both read as the first");
   int seen[2] = { 0, 0 }; bool stray = false;
-  for (int a = 0; a < 32; a++) for (int s = 0; s < 32; s++) {
-    uint8_t ab = abilityFor(two, a, 9, s, 17);
+  for (int k = 0; k < 400; k++) {
+    pet.dbgHatchAs(two, false);
+    pet.ivAtk = pet.ivDef = pet.ivSpe = pet.ivHp = 20;   // identical IVs every time
+    uint8_t ab = pet.ability();
     if (ab == SPECIES_ABILITY[two][0]) seen[0]++;
     else if (ab == SPECIES_ABILITY[two][1]) seen[1]++;
     else stray = true;
   }
-  printf("      %s: %d / %d over 1024 IV sets\n", DEX_TBL[two].name, seen[0], seen[1]);
-  ck(!stray && seen[0] > 300 && seen[1] > 300, "a two-ability species gives out both, about evenly");
+  printf("      %s, 400 hatches with identical IVs: %d / %d\n", DEX_TBL[two].name, seen[0], seen[1]);
+  ck(!stray && seen[0] > 140 && seen[1] > 140,
+     "hatching rolls either ability at random, independent of the IVs");
+  pet.abilSlot = 2;
+  pet.ivAtk = 3; uint8_t before = pet.ability();
+  pet.ivAtk = 29;
+  ck(pet.ability() == before, "changing the IVs does not change the ability");
 
-  // live pet and banked copy agree, for every IV set tried
+  // ---- it is stored: survives a save and a reload ----
   pet.dbgHatchAs(two, false);
+  pet.abilSlot = 2; pet.saveNow();
+  { Pet again; again.begin(); ck(again.abilSlot == 2 && again.ability() == SPECIES_ABILITY[two][1],
+                                 "the rolled ability survives a restart"); }
+  pet.abilSlot = 1; pet.saveNow();
+  { Pet again; again.begin(); ck(again.abilSlot == 1, "...and so does the other one"); }
+  // a save from before abilities: no key, rolled once on load, then kept
+  { Preferences pr; pr.begin("tamapoke", false); pr.remove("abls"); pr.end(); }
+  uint8_t legacy;
+  { Pet again; again.begin(); legacy = again.abilSlot; }
+  { Pet again; again.begin();
+    ck((legacy == 1 || legacy == 2) && again.abilSlot == legacy,
+       "an old save gets an ability rolled once, and it then stays"); }
+
+  // ---- live pet, banked copy, combatant, and back ----
+  pet.dbgHatchAs(two, false); pet.abilSlot = 2;
+  PartyMon pm = pet.asPartyMon();
+  Combatant cb; combatantFromPet(cb, pet);
+  ck(pm.abil == 2 && party.abilityOf(pm) == pet.ability() && cb.ability == pet.ability(),
+     "banking keeps it: pet, banked copy and battle combatant agree");
+  Pet other; other.dbgHatchAs(two, false); other.abilSlot = 1;
+  other.reviveFrom(pm);
+  ck(other.abilSlot == 2, "BRING BACK keeps the banked creature's ability");
+  pet.abilSlot = 1;
+  PartyMon out = pet.swapWith(pm);
+  ck(pet.abilSlot == 2 && out.abil == 1, "RAISE swaps the abilities with the creatures");
   int disagree = 0;
-  for (int a = 0; a < 32; a++) for (int s = 0; s < 32; s += 5) {
-    pet.ivAtk = a; pet.ivSpe = s; pet.ivDef = 12; pet.ivHp = 3;
-    PartyMon m = pet.asPartyMon();
-    Combatant c; combatantFromPet(c, pet);
-    if (party.abilityOf(m) != pet.ability() || c.ability != pet.ability()) disagree++;
+  for (int k = 0; k < 200; k++) {
+    pet.dbgHatchAs(two, false);
+    PartyMon m2 = pet.asPartyMon();
+    Combatant c2; combatantFromPet(c2, pet);
+    if (party.abilityOf(m2) != pet.ability() || c2.ability != pet.ability()) disagree++;
   }
-  ck(disagree == 0, "pet, banked copy and battle combatant always agree on the ability");
+  ck(disagree == 0, "...over 200 random hatches as well");
+
+  // ---- banked creatures from before abilities ----
+  for (int k = 0; k < PARTY_SLOTS; k++) party.releaseAt(k);
+  PartyMon oldm; oldm.dex = two; oldm.level = 30; oldm.abil = 0;
+  party.add(oldm);
+  ck(party.abilityOf(party.slots[0]) == SPECIES_ABILITY[two][0], "an unrolled banked creature reads as slot 1");
+  ck(party.rollMissingAbilities() == 1 && (party.slots[0].abil == 1 || party.slots[0].abil == 2),
+     "rollMissingAbilities gives it one");
+  ck(party.rollMissingAbilities() == 0, "...once: a second call rolls nothing");
+  party.releaseAt(0);
+
+  // ---- the box loads an OLDER, shorter record instead of coming up empty ----
+  {
+    const size_t OLD = 30;                    // PartyMon before v3.19
+    uint8_t blob[BOX_SLOTS * OLD];
+    memset(blob, 0, sizeof blob);
+    PartyMon b; b.dex = 25; b.level = 42; b.ivAtk = 7; b.moves[0] = 33;
+    snprintf(b.nick, sizeof b.nick, "SPARKY");
+    memcpy(blob + 3 * OLD, &b, OLD);          // slot 3, in the old layout
+    Preferences pr; pr.begin("tamapoke", false); pr.putBytes("box", blob, sizeof blob); pr.end();
+    party.begin();
+    const PartyMon &got = party.box[3];
+    ck(got.dex == 25 && got.level == 42 && got.ivAtk == 7 && got.moves[0] == 33 &&
+       !strcmp(got.nick, "SPARKY") && got.abil == 0,
+       "a box saved by v3.18 loads intact after PartyMon grew");
+    Preferences pr2; pr2.begin("tamapoke", true);
+    ck(pr2.getBytesLength("box") == sizeof(party.box), "...and is rewritten in the new layout");
+    pr2.end();
+    party.box[3] = PartyMon(); party.boxSave();
+  }
+
+  // ---- a trade journal written by v3.18 is converted, not dropped ----
+  {
+    TradeJournal nj; memset((void *)&nj, 0, sizeof nj);
+    nj.magic = 0x54524431u; nj.dev = 77; nj.tid = 1234; nj.state = TJ_COMMITTED; nj.where = 2;
+    nj.mine = PartyMon(); nj.theirs = PartyMon();
+    nj.mine.dex = 4; nj.mine.level = 20; nj.theirs.dex = 7; nj.theirs.level = 21;
+    snprintf(nj.peer, sizeof nj.peer, "ASH");
+    const size_t OLD = 30, m = offsetof(TradeJournal, mine);
+    const size_t oldSize = (m + 2 * OLD + TRADE_NAME_LEN + 3) & ~(size_t)3;
+    uint8_t old[512]; memset(old, 0, sizeof old);
+    memcpy(old, &nj, m);
+    memcpy(old + m, &nj.mine, OLD);
+    memcpy(old + m + OLD, &nj.theirs, OLD);
+    memcpy(old + m + 2 * OLD, nj.peer, TRADE_NAME_LEN);
+    Preferences pr; pr.begin("tamapoke", false); pr.putBytes("trade", old, oldSize); pr.end();
+    TradeJournal back; memset((void *)&back, 0xAA, sizeof back);
+    bool ok = tradeFlash.load(nullptr, back);
+    ck(ok && back.tid == 1234 && back.state == TJ_COMMITTED && back.where == 2 &&
+       back.mine.dex == 4 && back.theirs.dex == 7 && back.theirs.level == 21 &&
+       back.mine.abil == 0 && back.mine.spare == 0 && !strcmp(back.peer, "ASH"),
+       "a half-finished trade saved by v3.18 survives the upgrade");
+    Preferences p3; p3.begin("tamapoke", false); p3.remove("trade"); p3.end();
+  }
+
+  // ---- off the wire ----
+  {
+    PartyMon w; w.dex = 7; w.level = 5; w.abil = 9; w.spare = 5;
+    tradeSane(w);
+    ck(w.abil == 0 && w.spare == 0, "a traded creature's impossible ability slot is refused");
+  }
 
   // names: present, ASCII, short enough for the card at size 2
   bool namesOk = true;

@@ -10,7 +10,7 @@ if an implemented ability has no effect wired up, or the reverse.
 
 Per species we keep up to two abilities, in this order:
   1. its regular abilities that battle.cpp implements (a creature with two
-     gets one of them, picked from its IVs -- see ability.cpp)
+     gets one of them, rolled at random and stored -- see ability.h)
   2. failing that, its hidden ability, if battle.cpp implements it
   3. failing that, its first regular ability anyway. It is shown, honestly
      marked as having no effect here (weather and field abilities: there is
