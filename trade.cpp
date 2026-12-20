@@ -2,6 +2,7 @@
 #include <Arduino.h>
 #include <Preferences.h>
 #include <string.h>
+#include <stddef.h>
 #include "dex.h"
 #include "link.h"
 #include "pet.h"
@@ -10,8 +11,8 @@
 
 // Creatures are compared and hashed as raw bytes, so padding -- which is never
 // initialised -- would make two copies of one creature look different.
-static_assert(sizeof(PartyMon) == 30, "PartyMon grew padding or fields: check tid() and place()");
-static_assert(sizeof(TradePkt) == 72, "TradePkt must have no hidden padding");
+static_assert(sizeof(PartyMon) == 32, "PartyMon grew padding or fields: check tid() and place()");
+static_assert(sizeof(TradePkt) == 76, "TradePkt must have no hidden padding");
 static_assert(sizeof(TradePkt) <= LINK_MAX_PAYLOAD, "a trade packet must fit in one frame");
 
 Trade trade;
@@ -45,6 +46,10 @@ bool tradeSane(PartyMon &m) {
   }
   m.shiny = m.shiny ? 1 : 0;
   for (int i = 0; i < MOVE_SLOTS; i++) m.moves[i] = linkSafeMove(m.moves[i]);
+  // deterministic on purpose: both sides compare records byte for byte, so an
+  // impossible slot becomes "never rolled" rather than a fresh random one
+  if (m.abil > 2) m.abil = 0;
+  m.spare = 0;
   // The name goes to the font and, one day, back over the wire: terminated,
   // printable, and nothing left behind the terminator.
   bool over = false;
@@ -365,11 +370,35 @@ static bool flashSaveSlot(void *, uint8_t w) {
   return onFlash("box", party.box, sizeof(party.box));
 }
 
+// The journal from before v3.19, when PartyMon was 30 bytes: the same fields in
+// the same order, just two shorter records. Dropping it instead would throw away
+// a trade that a power cut interrupted half-way, so it is converted.
+static const size_t PARTYMON_V1 = 30;
+static const size_t JOURNAL_V1 =
+    (offsetof(TradeJournal, mine) + 2 * PARTYMON_V1 + TRADE_NAME_LEN + 3) & ~(size_t)3;
+static_assert(JOURNAL_V1 != sizeof(TradeJournal), "old and new journals must be told apart by size");
+
 static bool flashLoad(void *, TradeJournal &j) {
   Preferences p;
   if (!p.begin("tamapoke", true)) return false;
-  bool ok = p.getBytesLength("trade") == sizeof(j) &&
-            p.getBytes("trade", (void *)&j, sizeof(j)) == sizeof(j);
+  size_t n = p.getBytesLength("trade");
+  bool ok = false;
+  if (n == sizeof(j)) {
+    ok = p.getBytes("trade", (void *)&j, sizeof(j)) == sizeof(j);
+  } else if (n == JOURNAL_V1) {
+    uint8_t old[JOURNAL_V1];
+    if (p.getBytes("trade", old, n) == n) {
+      memset((void *)&j, 0, sizeof(j));
+      j.mine = PartyMon();
+      j.theirs = PartyMon();
+      size_t m = offsetof(TradeJournal, mine);
+      memcpy((void *)&j, old, m);
+      memcpy((void *)&j.mine, old + m, PARTYMON_V1);
+      memcpy((void *)&j.theirs, old + m + PARTYMON_V1, PARTYMON_V1);
+      memcpy(j.peer, old + m + 2 * PARTYMON_V1, TRADE_NAME_LEN);
+      ok = true;
+    }
+  }
   p.end();
   return ok;
 }

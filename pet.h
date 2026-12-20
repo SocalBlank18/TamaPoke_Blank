@@ -168,6 +168,9 @@ public:
   uint16_t spdHi = 0;    // best reaction-test score
 
   // stats de combate: base real de gen 1 + nivel + IV + entrenamiento
+  uint8_t nature() const;   // from the IVs, see nature.h
+  uint8_t ability() const;  // species + abilSlot, see ability.h
+  uint8_t abilSlot = 0;     // 1 or 2, rolled at hatch; 0 = never rolled
   uint16_t atkStat() const;
   uint16_t defStat() const;
   uint16_t speStat() const;

@@ -114,6 +114,8 @@ int main() {
   // --- burn chips and halves physical attack
   Combatant b1, b2;
   mk(b1, 68, 50); mk(b2, 68, 50);
+  // the burn rule on its own: MACHAMP's Guts would turn it around (ability_test)
+  b1.ability = b2.ability = AB_NONE;
   uint16_t clean = battleDamage(b1, b2, chop, false, 255);
   b1.ailment = AIL_BURN;
   uint16_t burnt = battleDamage(b1, b2, chop, false, 255);

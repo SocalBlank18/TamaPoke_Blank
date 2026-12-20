@@ -1,4 +1,6 @@
 #include "party.h"
+#include "nature.h"
+#include "ability.h"
 #include <stdlib.h>
 #include <string.h>
 #include "dex.h"
@@ -68,6 +70,19 @@ void Party::begin() {
       if (prefs.getBytes("box", tmp, boxStored) == boxStored)
         memcpy(box, tmp, sizeof(box));
       free(tmp);
+    }
+  } else if (boxStored && boxStored % BOX_SLOTS == 0 && boxStored < sizeof(box)) {
+    // An older, SHORTER record (PartyMon grew `abil` in v3.19). The party above
+    // has always migrated this way; the box did not, so growing the struct
+    // would have loaded every player's box as empty.
+    size_t oldStride = boxStored / BOX_SLOTS;
+    uint8_t *old = (uint8_t *)malloc(boxStored);
+    if (old) {
+      if (prefs.getBytes("box", old, boxStored) == boxStored)
+        for (int i = 0; i < BOX_SLOTS; i++)
+          memcpy(&box[i], old + i * oldStride, oldStride);
+      free(old);
+      boxSave();   // rewrite in the current layout so this only happens once
     }
   }
   for (auto &s : box) {
@@ -153,29 +168,40 @@ void Party::releaseAt(uint8_t i) {
   save();
 }
 
-// Mirrors calcStat() in pet.cpp: base + level + IV contribution + training.
-// Kept in step with it by hand; there is no shared home for it that both the
-// live pet and a frozen party member could use without dragging Pet in here.
-static uint16_t calcStat(uint8_t base, uint8_t iv, uint16_t lvl, uint8_t tr) {
-  return (uint16_t)base + lvl + (uint32_t)iv * lvl / 100 + tr;
+// One formula for the live pet and a banked creature: creatureStat(), nature.cpp.
+uint8_t Party::natureOf(const PartyMon &m) const {
+  return ::natureOf(m.ivAtk, m.ivDef, m.ivSpe, m.ivHp);
+}
+
+uint8_t Party::abilityOf(const PartyMon &m) const {
+  return m.empty() ? AB_NONE : abilityFor(m.dex, m.abil);
+}
+
+uint8_t Party::rollMissingAbilities() {
+  uint8_t n = 0, nb = 0;
+  for (auto &s : slots) if (!s.empty() && (s.abil < 1 || s.abil > 2)) { s.abil = abilityRollSlot(); n++; }
+  for (auto &s : box)   if (!s.empty() && (s.abil < 1 || s.abil > 2)) { s.abil = abilityRollSlot(); nb++; }
+  if (n) save();
+  if (nb) boxSave();
+  return n + nb;
 }
 
 uint16_t Party::atkOf(const PartyMon &m) const {
-  return m.empty() ? 0 : calcStat(DEX_TBL[m.dex].bAtk, m.ivAtk, m.level, m.trAtk);
+  return m.empty() ? 0 : creatureStat(DEX_TBL[m.dex].bAtk, m.ivAtk, m.level, m.trAtk, natureOf(m), NS_ATK);
 }
 uint16_t Party::defOf(const PartyMon &m) const {
-  return m.empty() ? 0 : calcStat(DEX_TBL[m.dex].bDef, m.ivDef, m.level, m.trDef);
+  return m.empty() ? 0 : creatureStat(DEX_TBL[m.dex].bDef, m.ivDef, m.level, m.trDef, natureOf(m), NS_DEF);
 }
 uint16_t Party::speOf(const PartyMon &m) const {
-  return m.empty() ? 0 : calcStat(DEX_TBL[m.dex].bSpe, m.ivSpe, m.level, m.trSpe);
+  return m.empty() ? 0 : creatureStat(DEX_TBL[m.dex].bSpe, m.ivSpe, m.level, m.trSpe, natureOf(m), NS_SPE);
 }
 uint16_t Party::vitOf(const PartyMon &m) const {
-  return m.empty() ? 0 : calcStat(DEX_TBL[m.dex].bHp, m.ivHp, m.level, 10);
+  return m.empty() ? 0 : creatureStat(DEX_TBL[m.dex].bHp, m.ivHp, m.level, 10, natureOf(m), NS_HP);
 }
 // Special reuses the physical IV and training, same rule as Pet::spaStat().
 uint16_t Party::spaOf(const PartyMon &m) const {
-  return m.empty() ? 0 : calcStat(DEX_TBL[m.dex].bSpA, m.ivAtk, m.level, m.trAtk);
+  return m.empty() ? 0 : creatureStat(DEX_TBL[m.dex].bSpA, m.ivAtk, m.level, m.trAtk, natureOf(m), NS_SPA);
 }
 uint16_t Party::spdOf(const PartyMon &m) const {
-  return m.empty() ? 0 : calcStat(DEX_TBL[m.dex].bSpD, m.ivDef, m.level, m.trDef);
+  return m.empty() ? 0 : creatureStat(DEX_TBL[m.dex].bSpD, m.ivDef, m.level, m.trDef, natureOf(m), NS_SPD);
 }

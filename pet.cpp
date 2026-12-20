@@ -1,4 +1,6 @@
 #include "pet.h"
+#include "nature.h"
+#include "ability.h"
 #include "avatars.h"
 #include "dex.h"
 #include "moves.h"
@@ -56,6 +58,8 @@ void Pet::begin() {
     newEgg();
   } else {
     load();
+    // a save from before abilities: load() rolled one, keep it
+    if (!prefs.isKey("abls")) save();
   }
   lastTick = millis();
 }
@@ -260,6 +264,7 @@ void Pet::reviveFrom(const PartyMon &m) {
   ivAtk = m.ivAtk; ivDef = m.ivDef; ivSpe = m.ivSpe; ivHp = m.ivHp;
   trAtk = m.trAtk; trDef = m.trDef; trSpe = m.trSpe;
   for (int i = 0; i < MOVE_SLOTS; i++) moves[i] = m.moves[i];
+  abilSlot = (m.abil == 1 || m.abil == 2) ? m.abil : abilityRollSlot();
   // its banked level expressed as an age, so level() needs no special case
   ageMinutes = (uint32_t)(m.level ? m.level - 1 : 0) * MINUTES_PER_LEVEL;
   lastLearnLevel = level();     // do not replay every gate it already passed
@@ -292,6 +297,7 @@ PartyMon Pet::asPartyMon() const {
   m.trAtk = trAtk; m.trDef = trDef; m.trSpe = trSpe;
   m.shiny = shiny ? 1 : 0;
   for (int i = 0; i < MOVE_SLOTS; i++) m.moves[i] = moves[i];
+  m.abil = abilSlot;
   strncpy(m.nick, nick, sizeof(m.nick) - 1);
   m.nick[sizeof(m.nick) - 1] = 0;
   return m;
@@ -313,6 +319,7 @@ PartyMon Pet::swapWith(const PartyMon &in) {
   ivAtk = in.ivAtk; ivDef = in.ivDef; ivSpe = in.ivSpe; ivHp = in.ivHp;
   trAtk = in.trAtk; trDef = in.trDef; trSpe = in.trSpe;
   for (int i = 0; i < MOVE_SLOTS; i++) moves[i] = in.moves[i];
+  abilSlot = (in.abil == 1 || in.abil == 2) ? in.abil : abilityRollSlot();
   ageMinutes = (uint32_t)(in.level ? in.level - 1 : 0) * MINUTES_PER_LEVEL;
   lastLearnLevel = level();      // do not replay every move gate it already passed
   learnQCount = 0;
@@ -343,21 +350,9 @@ void Pet::snapshotForParty() {
   // what this depends on, so retire_test drives the real update() rather than
   // calling the two halves by hand.
   if (retireIsEarly()) return;
-  endedMon = PartyMon();
-  endedMon.dex = speciesId;
-  endedMon.level = level();
-  endedMon.medals = medals;
-  endedMon.ivAtk = ivAtk;
-  endedMon.ivDef = ivDef;
-  endedMon.ivSpe = ivSpe;
-  endedMon.ivHp = ivHp;
-  endedMon.trAtk = trAtk;
-  endedMon.trDef = trDef;
-  endedMon.trSpe = trSpe;
-  endedMon.shiny = shiny ? 1 : 0;
-  for (int i = 0; i < MOVE_SLOTS; i++) endedMon.moves[i] = moves[i];  // frozen too
-  strncpy(endedMon.nick, nick, sizeof(endedMon.nick) - 1);
-  endedMon.nick[sizeof(endedMon.nick) - 1] = 0;
+  // asPartyMon(), not a second field-by-field copy of it: the copy here had
+  // to be found and updated by hand every time PartyMon grew a field.
+  endedMon = asPartyMon();
   endedKind = ceremony;
 }
 
@@ -665,37 +660,37 @@ void Pet::rename(const char *name) {
   save();
 }
 
-// La aportacion del IV (IV x nivel / 100) es exactamente la de los juegos de
-// 3a generacion en adelante: un IV perfecto vale +31 a nivel 100. El resto de
-// la formula es la de TamaPoke (base plana + nivel) y no la de los juegos: con
-// el x nivel/100 canonico sobre la base, un bicho recien nacido mostraria
-// stats de un solo digito, que en una pantalla de mascota parece un error.
-static uint16_t calcStat(uint8_t base, uint8_t iv, uint8_t lvl, uint8_t tr) {
-  return (uint16_t)base + lvl + (uint16_t)iv * lvl / 100 + tr;
+// The stat formula lives in nature.cpp now (creatureStat), shared with
+// party.cpp so the live pet and a banked creature cannot disagree. Its IV
+// term (IV x level / 100) is exactly the games'; the rest is TamaPoke's flat
+// base + level, so a newborn does not show single-digit stats.
+uint8_t Pet::nature() const { return natureOf(ivAtk, ivDef, ivSpe, ivHp); }
+uint8_t Pet::ability() const {
+  return isEgg() ? AB_NONE : abilityFor(speciesId, abilSlot);
 }
 
 uint16_t Pet::atkStat() const {
-  return isEgg() ? 0 : calcStat(DEX_TBL[speciesId].bAtk, ivAtk, level(), trAtk);
+  return isEgg() ? 0 : creatureStat(DEX_TBL[speciesId].bAtk, ivAtk, level(), trAtk, nature(), NS_ATK);
 }
 uint16_t Pet::defStat() const {
-  return isEgg() ? 0 : calcStat(DEX_TBL[speciesId].bDef, ivDef, level(), trDef);
+  return isEgg() ? 0 : creatureStat(DEX_TBL[speciesId].bDef, ivDef, level(), trDef, nature(), NS_DEF);
 }
 uint16_t Pet::speStat() const {
-  return isEgg() ? 0 : calcStat(DEX_TBL[speciesId].bSpe, ivSpe, level(), trSpe);
+  return isEgg() ? 0 : creatureStat(DEX_TBL[speciesId].bSpe, ivSpe, level(), trSpe, nature(), NS_SPE);
 }
 // la vitalidad no se entrena (no hay nada que la suba), asi que lleva un +10
 // fijo en lugar del entrenamiento, igual que el +Nivel+10 del HP en los juegos
 uint16_t Pet::vitStat() const {
-  return isEgg() ? 0 : calcStat(DEX_TBL[speciesId].bHp, ivHp, level(), 10);
+  return isEgg() ? 0 : creatureStat(DEX_TBL[speciesId].bHp, ivHp, level(), 10, nature(), NS_HP);
 }
 // Special reuses the physical IV and training against the species' special base
 // stat, which is what keeps Alakazam (50 Atk / 135 SpA) a real attacker without
 // adding IVs or migrating saves.
 uint16_t Pet::spaStat() const {
-  return isEgg() ? 0 : calcStat(DEX_TBL[speciesId].bSpA, ivAtk, level(), trAtk);
+  return isEgg() ? 0 : creatureStat(DEX_TBL[speciesId].bSpA, ivAtk, level(), trAtk, nature(), NS_SPA);
 }
 uint16_t Pet::spdStat() const {
-  return isEgg() ? 0 : calcStat(DEX_TBL[speciesId].bSpD, ivDef, level(), trDef);
+  return isEgg() ? 0 : creatureStat(DEX_TBL[speciesId].bSpD, ivDef, level(), trDef, nature(), NS_SPD);
 }
 
 // ---------- moves ----------
@@ -1029,6 +1024,7 @@ void Pet::hatch() {
   // IV del individuo (cada crianza es unica). Se tiran ANTES de resetear el
   // vinculo a proposito: el careBonus que los empuja es el del bicho anterior.
   rollIVs();
+  abilSlot = abilityRollSlot();   // which of its species' abilities
   trAtk = trDef = trSpe = 0;
   goodTicks = 0;
   berryKnown = false;
@@ -1351,6 +1347,7 @@ void Pet::save() {
   prefs.putUChar("ivdf", ivDef);
   prefs.putUChar("ivsp", ivSpe);
   prefs.putUChar("ivhp", ivHp);
+  prefs.putUChar("abls", abilSlot);
   prefs.putUChar("tatk", trAtk);
   prefs.putUChar("tdef", trDef);
   prefs.putUChar("tspe", trSpe);
@@ -1419,6 +1416,10 @@ void Pet::load() {
     ivSpe = ivFromGene(prefs.getUChar("gspe", 0));
     ivHp = rollIV(0);
   }
+  // Absent on a save from before abilities: roll one now (saved below with the
+  // rest). Read as slot 1 until then, which is also what an egg holds.
+  abilSlot = prefs.getUChar("abls", 0);
+  if (abilSlot < 1 || abilSlot > 2) abilSlot = abilityRollSlot();
   trAtk = prefs.getUChar("tatk", 0);
   trDef = prefs.getUChar("tdef", 0);
   trSpe = prefs.getUChar("tspe", 0);

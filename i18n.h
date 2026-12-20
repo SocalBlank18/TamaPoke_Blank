@@ -141,10 +141,18 @@ enum StrId : uint8_t {
   // wild Pokemon
   S_WILD_HERE, S_WILD_APPEARS, S_WILD_BALL, S_WILD_THROW, S_WILD_FREE, S_WILD_CLOSE, S_WILD_GOT, S_WILD_TOPARTY, S_WILD_TOBOX, S_WILD_NOROOM, S_WILD_FAINTED, S_WILD_MENU,
   S_SWAP, S_SWAP_BUSY, S_SWAP_CARE,   // raising a party/box creature instead
+  S_BTL_ABILITY, S_ABIL_NOEFFECT,    // "<who>'s <ability>!", and a shown-only ability
+  S_BTL_DIG, S_BTL_FLY, S_BTL_DODGE, // DIG/FLY's first turn, and an attack it dodged
+  S_BTL_RUN_ASK,                     // confirming RUN
+  S_BTL_PICK,                        // after a faint: choose who goes in next
   STR_COUNT
 };
 
 const char *T(StrId id);       // texto en el idioma activo
+const char *abilityName(uint8_t ab);    // ABILITY_COUNT, see ability.h
+const char *natureName(uint8_t n);      // NATURE_COUNT, see nature.h
+const char *natureStatName(int s);     // NatStat
+void natureLine(char *buf, size_t n, uint8_t nature);
 const char *medalName(int i);  // banner de medalla (MED_COUNT)
 const char *medalLabel(int i); // etiqueta corta de medalla
 const char *medalDesc(int i);  // descripcion larga de medalla

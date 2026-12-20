@@ -32,6 +32,12 @@ struct PartyMon {
   // Appended at the END of the struct on purpose -- Party::begin() migrates
   // older, shorter blobs by length, and that only works if nothing moved.
   uint8_t moves[MOVE_SLOTS] = { 0, 0, 0, 0 };
+  // Which of its species' abilities, 1 or 2; 0 = never rolled (see ability.h).
+  // Appended for the same reason as moves[]. `spare` is there so the struct
+  // has no padding: trades compare records with memcmp, and a padding byte is
+  // whatever was in memory.
+  uint8_t abil = 0;
+  uint8_t spare = 0;
 
   bool empty() const { return dex < 1; }
 };
@@ -59,6 +65,12 @@ public:
   void swapPartyBox(uint8_t partyIdx, uint8_t boxIdx);
 
   // combat stats of a party member, same formula as the live pet's
+  uint8_t natureOf(const PartyMon &m) const;   // see nature.h
+  uint8_t abilityOf(const PartyMon &m) const;  // see ability.h
+  // Rolls an ability for every banked creature that predates abilities. Only
+  // call once trade recovery is finished: it changes the records a pending
+  // trade would look for. Returns how many were rolled.
+  uint8_t rollMissingAbilities();
   uint16_t atkOf(const PartyMon &m) const;
   uint16_t defOf(const PartyMon &m) const;
   uint16_t speOf(const PartyMon &m) const;

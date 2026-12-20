@@ -51,6 +51,18 @@ static void fail(uint8_t r, uint8_t i, bool hard, const char *why) {
 // moveset can never finish a Sableye.
 static uint8_t sureHit = 0;
 
+// A plain attack that actually lands on THIS foe. Always using one Water move
+// stopped working once abilities existed: Poliwrath and Cacturne have Water
+// Absorb, so the "sure hit" healed them and the run could never be won.
+static uint8_t landsOn(const Combatant &you, const Combatant &foe) {
+  for (int m = 1; m < MOVE_COUNT; m++) {
+    const MoveEntry &e = MOVE_TBL[m];
+    if (e.cat != MC_STATUS && e.effect == EF_NONE && e.acc == 100 && e.power &&
+        battleDamage(you, foe, (uint8_t)m, false, 255) > 0) return (uint8_t)m;
+  }
+  return sureHit;
+}
+
 static void fight(uint8_t r, uint8_t i, bool hard) {
   const Trainer &t = TRAINER_SETS[r].list[i];
   uint16_t want[GYM_REGIONS][2];
@@ -74,7 +86,7 @@ static void fight(uint8_t r, uint8_t i, bool hard) {
     btlYou.ailment = AIL_NONE;
     if (btlFoe.hp > 1) btlFoe.hp = 1;
     if (btlMenu != 1) { onTap(233, BTL_CELL_Y(0) + 20); continue; }
-    btlYou.moves[0] = sureHit;
+    btlYou.moves[0] = landsOn(btlYou, btlFoe);
     onTap(BTL_CELL_X(0) + 40, BTL_CELL_Y(0) + 20);
   }
   if (!btlWinUntil) { battleOpen = false; return fail(r, i, hard, "never reached the win screen"); }

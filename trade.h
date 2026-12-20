@@ -47,6 +47,7 @@ struct TradePkt {
   uint8_t ansOk;      // 1 = it happened, 2 = it never will
   uint8_t hasOffer;
   PartyMon mon;
+  uint8_t spare[2] = { 0, 0 };   // no hidden padding: the packet is hashed and compared
 };
 
 enum : uint8_t { TJ_IDLE = 0, TJ_PREPARED, TJ_COMMITTED };

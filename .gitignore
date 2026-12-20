@@ -39,3 +39,5 @@ tamapoke.nvs
 tamapoke.nvs.*
 tools/_*.svg
 backups/
+tools/abilities_cache/
+tools/trainer_abilities_cache/

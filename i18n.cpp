@@ -1,4 +1,7 @@
 #include "i18n.h"
+#include "nature.h"
+#include "ability_data.h"
+#include <stdio.h>
 #include "pet.h"        // MED_COUNT
 #include <Preferences.h>
 
@@ -49,7 +52,7 @@ static const char *const STRINGS[LANG_COUNT][STR_COUNT] = {
     "INTERCAMBIO", "TU", "toca para elegir", "esperando a %s", "%s dice que si!", "DESHACER", "guardando, no apagues", "%s es tuyo!", "intercambio cancelado",
     "abrid los dos esta pantalla", "uno eligio combate", "a medias con %s", "TERMINAR", "ABANDONAR", "SEGURO?", "el suyo podria perderse", "equipo y caja vacios", "haz sitio en la caja",
     "TORRE BATALLA", "TORRE", "lleva 3, todos a Lv.50", "record: %u victorias", "COMBATE %u", "%u victorias seguidas", "ahora: %s!", "fin: %u victorias", "nuevo record!", "EMPEZAR", "RETIRARSE",
-    "un %s salvaje!", "Aparecio un %s salvaje!", "POKE BALL", "Lanzas una Poke Ball!", "Oh no! Se escapo!", "Argh! Casi lo tenias!", "Atrapado! Ya tienes a %s!", "se une a tu equipo", "va a tu caja", "no hay sitio en la caja", "el %s salvaje se debilito", "SALVAJES", "CRIAR", "ahora no se puede", "cuida antes a tu Pokemon", },
+    "un %s salvaje!", "Aparecio un %s salvaje!", "POKE BALL", "Lanzas una Poke Ball!", "Oh no! Se escapo!", "Argh! Casi lo tenias!", "Atrapado! Ya tienes a %s!", "se une a tu equipo", "va a tu caja", "no hay sitio en la caja", "el %s salvaje se debilito", "SALVAJES", "CRIAR", "ahora no se puede", "cuida antes a tu Pokemon", "%s: %s!", "sin efecto en combate", "%s se escondio bajo tierra!", "%s volo muy alto!", "%s esquivo el ataque!", "Huir del combate?", "Elige quien sale", },
   // ---------------- EN ----------------
   {
     "Evolving!", "Yum yum!", "It likes it!", "It's hungry!", "Needs a bath!",
@@ -93,7 +96,7 @@ static const char *const STRINGS[LANG_COUNT][STR_COUNT] = {
     "TRADE", "YOU", "tap to choose", "waiting for %s", "%s says yes!", "TAKE BACK", "saving, keep it on", "%s is yours now!", "trade cancelled",
     "both open this screen", "one of you chose battle", "unfinished with %s", "FINISH IT", "GIVE UP", "SURE?", "theirs could be lost", "party and box are empty", "make room in your box",
     "BATTLE TOWER", "TOWER", "bring 3, all at Lv.50", "best: %u wins", "BATTLE %u", "%u wins in a row", "next up: %s!", "run over: %u wins", "new record!", "START", "QUIT",
-    "a wild %s!", "A wild %s appeared!", "POKE BALL", "You threw a Poke Ball!", "Oh no! It broke free!", "Argh! Almost had it!", "Gotcha! %s was caught!", "it joined your party", "it went to your box", "no room in your box", "the wild %s fainted", "WILD", "RAISE", "not right now", "look after yours first", },
+    "a wild %s!", "A wild %s appeared!", "POKE BALL", "You threw a Poke Ball!", "Oh no! It broke free!", "Argh! Almost had it!", "Gotcha! %s was caught!", "it joined your party", "it went to your box", "no room in your box", "the wild %s fainted", "WILD", "RAISE", "not right now", "look after yours first","%s's %s!", "no effect in battle", "%s burrowed underground!", "%s flew up high!", "%s avoided the attack!", "Run from the battle?", "Choose who goes next", },
   // ---------------- FR ----------------
   {
     "Il evolue!", "Miam miam!", "Il aime ca!", "Il a faim!", "Besoin d'un bain!",
@@ -136,7 +139,7 @@ static const char *const STRINGS[LANG_COUNT][STR_COUNT] = {
     "ECHANGE", "TOI", "touche pour choisir", "en attente de %s", "%s dit oui!", "ANNULER", "sauvegarde, n'eteins pas", "%s est a toi!", "echange annule",
     "ouvrez tous deux cet ecran", "l'un a choisi combat", "inacheve avec %s", "TERMINER", "ABANDONNER", "SUR?", "le sien peut se perdre", "equipe et boite vides", "fais de la place en boite",
     "TOUR DE COMBAT", "TOUR", "3 Pokemon, tous Lv.50", "record: %u victoires", "COMBAT %u", "%u victoires de suite", "prochain: %s!", "fin: %u victoires", "nouveau record!", "COMMENCER", "ABANDONNER",
-    "un %s sauvage!", "Un %s sauvage apparait!", "POKE BALL", "Tu lances une Poke Ball!", "Oh non! Il s'est libere!", "Argh! Presque!", "Gotcha! %s est attrape!", "il rejoint ton equipe", "il va dans ta boite", "plus de place en boite", "le %s sauvage est K.O.", "SAUVAGES", "ELEVER", "pas maintenant", "occupe-toi du tien d'abord", },
+    "un %s sauvage!", "Un %s sauvage apparait!", "POKE BALL", "Tu lances une Poke Ball!", "Oh non! Il s'est libere!", "Argh! Presque!", "Gotcha! %s est attrape!", "il rejoint ton equipe", "il va dans ta boite", "plus de place en boite", "le %s sauvage est K.O.", "SAUVAGES", "ELEVER", "pas maintenant", "occupe-toi du tien d'abord","%s : %s !", "sans effet en combat", "%s s'enfonce sous terre !", "%s s'envole !", "%s evite l'attaque !", "Fuir le combat ?", "Qui envoyer ?", },
   // ---------------- DE ----------------
   {
     "Entwickelt sich!", "Mampf mampf!", "Gefaellt ihm!", "Hat Hunger!", "Braucht ein Bad!",
@@ -179,7 +182,7 @@ static const char *const STRINGS[LANG_COUNT][STR_COUNT] = {
     "TAUSCH", "DU", "tippen zum waehlen", "warte auf %s", "%s sagt ja!", "ZURUECK", "speichert, anlassen", "%s gehoert jetzt dir!", "Tausch abgebrochen",
     "beide diesen Schirm oeffnen", "einer waehlte Kampf", "unfertig mit %s", "BEENDEN", "AUFGEBEN", "SICHER?", "ihres kann verloren gehen", "Team und Box sind leer", "mach Platz in der Box",
     "DUELLTURM", "TURM", "3 mitnehmen, alle Lv.50", "Rekord: %u Siege", "KAMPF %u", "%u Siege in Folge", "jetzt: %s!", "Ende: %u Siege", "neuer Rekord!", "STARTEN", "AUFHOEREN",
-    "ein wildes %s!", "Ein wildes %s erscheint!", "POKE BALL", "Du wirfst einen Pokeball!", "Oh nein! Es ist frei!", "Argh! Fast!", "Geschafft! %s gefangen!", "es kommt in dein Team", "es kommt in die Box", "kein Platz in der Box", "das wilde %s ist besiegt", "WILDE", "AUFZIEHEN", "gerade nicht", "kuemmere dich erst um deins", },
+    "ein wildes %s!", "Ein wildes %s erscheint!", "POKE BALL", "Du wirfst einen Pokeball!", "Oh nein! Es ist frei!", "Argh! Fast!", "Geschafft! %s gefangen!", "es kommt in dein Team", "es kommt in die Box", "kein Platz in der Box", "das wilde %s ist besiegt", "WILDE", "AUFZIEHEN", "gerade nicht", "kuemmere dich erst um deins","%s: %s!", "im Kampf ohne Wirkung", "%s grabt sich ein!", "%s fliegt hoch hinauf!", "%s weicht aus!", "Aus dem Kampf fliehen?", "Wer kommt als Naechstes?", },
   // ---------------- IT ----------------
   {
     "Si evolve!", "Gnam gnam!", "Gli piace!", "Ha fame!", "Vuole un bagno!",
@@ -222,7 +225,7 @@ static const char *const STRINGS[LANG_COUNT][STR_COUNT] = {
     "SCAMBIO", "TU", "tocca per scegliere", "in attesa di %s", "%s dice di si!", "ANNULLA", "salvataggio, non spegnere", "%s e' tuo!", "scambio annullato",
     "aprite entrambi lo schermo", "uno ha scelto lotta", "in sospeso con %s", "COMPLETA", "RINUNCIA", "SICURO?", "il suo potrebbe perdersi", "squadra e box vuoti", "fai spazio nel box",
     "TORRE LOTTA", "TORRE", "porta 3, tutti Lv.50", "record: %u vittorie", "LOTTA %u", "%u vittorie di fila", "ora: %s!", "fine: %u vittorie", "nuovo record!", "INIZIA", "RITIRATI",
-    "un %s selvatico!", "Appare un %s selvatico!", "POKE BALL", "Lanci una Poke Ball!", "Oh no! Si e liberato!", "Argh! Quasi!", "Preso! %s e' tuo!", "entra nella squadra", "va nel box", "box pieno", "il %s selvatico e' KO", "SELVATICI", "ALLEVA", "non ora", "prima cura il tuo", },
+    "un %s selvatico!", "Appare un %s selvatico!", "POKE BALL", "Lanci una Poke Ball!", "Oh no! Si e liberato!", "Argh! Quasi!", "Preso! %s e' tuo!", "entra nella squadra", "va nel box", "box pieno", "il %s selvatico e' KO", "SELVATICI", "ALLEVA", "non ora", "prima cura il tuo","%s: %s!", "nessun effetto in lotta", "%s si nasconde sottoterra!", "%s vola in alto!", "%s evita l'attacco!", "Fuggire dalla lotta?", "Chi mandi in campo?", },
   // ---------------- PT ----------------
   {
     "Evoluindo!", "Nham nham!", "Ele gosta!", "Esta com fome!", "Precisa de banho!",
@@ -265,7 +268,7 @@ static const char *const STRINGS[LANG_COUNT][STR_COUNT] = {
     "TROCA", "TU", "toca para escolher", "a espera de %s", "%s diz que sim!", "DESFAZER", "a guardar, nao desligues", "%s e teu!", "troca cancelada",
     "abram os dois este ecra", "um escolheu combate", "por acabar com %s", "TERMINAR", "DESISTIR", "CERTEZA?", "o deles pode perder-se", "equipa e caixa vazias", "arranja espaco na caixa",
     "TORRE BATALHA", "TORRE", "leva 3, todos Lv.50", "recorde: %u vitorias", "BATALHA %u", "%u vitorias seguidas", "agora: %s!", "fim: %u vitorias", "novo recorde!", "COMECAR", "DESISTIR",
-    "um %s selvagem!", "Apareceu um %s selvagem!", "POKE BALL", "Lancaste uma Poke Ball!", "Oh nao! Escapou!", "Argh! Quase!", "Apanhado! %s e teu!", "junta-se a equipa", "vai para a caixa", "sem espaco na caixa", "o %s selvagem desmaiou", "SELVAGENS", "CRIAR", "agora nao", "cuida primeiro do teu", },
+    "um %s selvagem!", "Apareceu um %s selvagem!", "POKE BALL", "Lancaste uma Poke Ball!", "Oh nao! Escapou!", "Argh! Quase!", "Apanhado! %s e teu!", "junta-se a equipa", "vai para a caixa", "sem espaco na caixa", "o %s selvagem desmaiou", "SELVAGENS", "CRIAR", "agora nao", "cuida primeiro do teu","%s: %s!", "sem efeito em batalha", "%s cavou para debaixo da terra!", "%s voou bem alto!", "%s evitou o ataque!", "Fugir da batalha?", "Quem vai a seguir?", },
 };
 
 // Nombres de medalla en sus tres longitudes [idioma][medalla].
@@ -300,10 +303,44 @@ static const char *const MED_DSC[LANG_COUNT][MED_COUNT] = {
     "SEQ 7 DIAS", "LACO MAX", "FORMA FINAL", "EM FORMA" },
 };
 
+// Natures [language][nature], in the games' order (see nature.h). ES, FR, DE and
+// IT are the official names with the accents removed (KUEHN, MAESSIG). There is
+// no official Portuguese translation of natures, so PT is our own.
+static const char *const NAT_NAME[LANG_COUNT][NATURE_COUNT] = {
+  { "FUERTE", "HURANA", "AUDAZ", "FIRME", "PICARA", "OSADA", "DOCIL", "PLACIDA", "AGITADA", "FLOJA", "MIEDOSA", "ACTIVA", "SERIA", "ALEGRE", "INGENUA", "MODESTA", "AFABLE", "MANSA", "TIMIDA", "ALOCADA", "SERENA", "AMABLE", "GROSERA", "CAUTA", "RARA" },
+  { "HARDY", "LONELY", "BRAVE", "ADAMANT", "NAUGHTY", "BOLD", "DOCILE", "RELAXED", "IMPISH", "LAX", "TIMID", "HASTY", "SERIOUS", "JOLLY", "NAIVE", "MODEST", "MILD", "QUIET", "BASHFUL", "RASH", "CALM", "GENTLE", "SASSY", "CAREFUL", "QUIRKY" },
+  { "HARDI", "SOLO", "BRAVE", "RIGIDE", "MAUVAIS", "ASSURE", "DOCILE", "RELAX", "MALIN", "LACHE", "TIMIDE", "PRESSE", "SERIEUX", "JOVIAL", "NAIF", "MODESTE", "DOUX", "DISCRET", "PUDIQUE", "FOUFOU", "CALME", "GENTIL", "MALPOLI", "PRUDENT", "BIZARRE" },
+  { "ROBUST", "SOLO", "MUTIG", "HART", "FRECH", "KUEHN", "SANFT", "LOCKER", "PFIFFIG", "LASCH", "SCHEU", "HASTIG", "ERNST", "FROH", "NAIV", "MAESSIG", "MILD", "RUHIG", "ZAGHAFT", "HITZIG", "STILL", "ZART", "FORSCH", "SACHT", "KAUZIG" },
+  { "ARDITA", "SCHIVA", "AUDACE", "DECISA", "BIRBONA", "SICURA", "DOCILE", "PLACIDA", "SCALTRA", "FIACCA", "TIMIDA", "LESTA", "SERIA", "ALLEGRA", "INGENUA", "MODESTA", "MITE", "QUIETA", "RITROSA", "ARDENTE", "CALMA", "GENTILE", "VIVACE", "CAUTA", "FURBA" },
+  { "ROBUSTO", "SOLITARIO", "CORAJOSO", "FIRME", "TRAVESSO", "OUSADO", "DOCIL", "RELAXADO", "MALANDRO", "DESLEIXADO", "TIMIDO", "APRESSADO", "SERIO", "ALEGRE", "INGENUO", "MODESTO", "SUAVE", "CALADO", "ACANHADO", "IMPRUDENTE", "CALMO", "GENTIL", "ATREVIDO", "CUIDADOSO", "PECULIAR" },
+};
+// The five stats a nature can touch, short: ATK DEF SPEED SP.ATK SP.DEF.
+static const char *const NAT_STAT[LANG_COUNT][NS_COUNT] = {
+  { "ATQ", "DEF", "VEL", "AT.E", "DF.E" },
+  { "ATK", "DEF", "SPD", "SP.A", "SP.D" },
+  { "ATQ", "DEF", "VIT", "A.SP", "D.SP" },
+  { "ANG", "VER", "INI", "SP.A", "SP.V" },
+  { "ATT", "DIF", "VEL", "A.SP", "D.SP" },
+  { "ATQ", "DEF", "VEL", "AT.E", "DF.E" },
+};
+
 const char *T(StrId id) { return STRINGS[gLang][id]; }
 const char *medalName(int i)  { return MED_NAME[gLang][i]; }
 const char *medalLabel(int i) { return MED_LBL[gLang][i]; }
 const char *medalDesc(int i)  { return MED_DSC[gLang][i]; }
+const char *abilityName(uint8_t a) {
+  return ABILITY_NAMES[gLang][a < ABILITY_COUNT ? a : 0];
+}
+const char *natureName(uint8_t n) { return NAT_NAME[gLang][n % NATURE_COUNT]; }
+const char *natureStatName(int s) {
+  return (s >= 0 && s < NS_COUNT) ? NAT_STAT[gLang][s] : "";
+}
+// "ADAMANT +ATK -SP.A", or just the name for a neutral one.
+void natureLine(char *buf, size_t n, uint8_t nat) {
+  if (natureNeutral(nat)) snprintf(buf, n, "%s", natureName(nat));
+  else snprintf(buf, n, "%s +%s -%s", natureName(nat),
+                natureStatName(natureUp(nat)), natureStatName(natureDown(nat)));
+}
 
 void loadLang() {
   Preferences p;

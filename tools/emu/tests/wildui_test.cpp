@@ -27,6 +27,8 @@ static void ck(bool ok,const char*w){printf("%s  %s\n",ok?"PASS":"FAIL",w); if(!
 #define WILD_ROW 233,(72+16+2*50+23)
 #define BALL CELL_X(1)+80,CELL_Y(1)+22
 #define MIN 60000UL
+// RUN asks first; YES is the cell to its left (v3.19)
+static void runAway(){ onTap(CELL_X(3)+80,CELL_Y(3)+22); onTap(CELL_X(2)+80,CELL_Y(2)+22); }
 
 // A known visitor: started without spending one, then swapped for `dex` the
 // way startWildBattle builds its opponent.
@@ -57,9 +59,9 @@ int main(){
   ck(battleOpen&&btlWild&&!menuOpen&&pet.wildLeft()==4,"WILD in the menu starts one and uses one");
   ck(btlFoe.dex>0&&btlFoe.level>=20&&btlFoe.level<=30,"a real creature, near your pet's level");
   ck(said("appeared"),"'a wild ... appeared'"); render(); clear(); render();
-  onTap(CELL_X(3)+80,CELL_Y(3)+22);                  // RUN
+  runAway();                  // RUN
   ck(!battleOpen&&pet.wildLeft()==4,"running away still used it");
-  for(int k=0;k<4;k++){ menuOpen=true; onTap(WILD_ROW); clear(); onTap(CELL_X(3)+80,CELL_Y(3)+22); }
+  for(int k=0;k<4;k++){ menuOpen=true; onTap(WILD_ROW); clear(); runAway(); }
   ck(pet.wildLeft()==0,"five used");
   menuOpen=true; render(); onTap(WILD_ROW);
   ck(!battleOpen&&menuOpen,"the sixth is refused, and the menu stays open");
@@ -91,7 +93,7 @@ int main(){
   ck(failed&&said("Poke Ball")&&btlMsgCount>=3,"a miss, then Mewtwo takes its turn");
   clear(); render();
   ck(btlYou.hp<hp0||btlYou.ailment||1,"(it acted)");
-  onTap(CELL_X(3)+80,CELL_Y(3)+22);       // RUN
+  runAway();       // RUN
   ck(!battleOpen,"running away ends it");
 
   // ---- beating it instead
@@ -114,7 +116,7 @@ int main(){
   meet(23,9); clear(); uint16_t fh=btlFoe.hp, yh=btlYou.hp;
   onTap(BALL);
   ck(battleOpen&&!btlOver&&btlMsgCount==1&&btlFoe.hp==fh&&btlYou.hp==yh,"with nowhere to put it, the ball is refused and costs nothing");
-  clear(); onTap(CELL_X(3)+80,CELL_Y(3)+22);
+  clear(); runAway();
 
   // ---- not while something else is happening
   { uint8_t c=pet.ceremony; pet.ceremony=(decltype(pet.ceremony))1; menuOpen=true; onTap(WILD_ROW);
@@ -125,7 +127,7 @@ int main(){
     const StrId s[]={S_WILD_APPEARS,S_WILD_THROW,S_WILD_FREE,S_WILD_CLOSE,S_WILD_GOT,S_WILD_TOPARTY,S_WILD_TOBOX,S_WILD_NOROOM,S_WILD_FAINTED};
     for(StrId i:s) if(strlen(T(i))+10>39||(strlen(T(i))+10)*6>320){ printf("FAIL  too long in %d: %s\n",l,T(i)); bad++; }
     if(strlen(T(S_WILD_BALL))*12>160-8){ printf("FAIL  button too wide in %d\n",l); bad++; }
-    meet(16,5); render(); clear(); render(); onTap(CELL_X(3)+80,CELL_Y(3)+22);
+    meet(16,5); render(); clear(); render(); runAway();
     menuOpen=true; render(); menuOpen=false; }
   printf(bad?"FAILURES\n":"ALL OK\n"); return bad?1:0;
 }

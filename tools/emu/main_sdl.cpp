@@ -140,6 +140,8 @@ void startBattle(int16_t dex, uint8_t lvl);
 extern Combatant btlYou, btlFoe;
 extern uint32_t btlLungeUntil[2], btlHitUntil[2];
 extern uint8_t btlMenu;
+extern bool btlRunAsk, btlForcedPick;
+extern Combatant btlYou;
 void startTrainerBattle(uint8_t idx, bool hard);
 void onTap(int16_t x, int16_t y);   // the first-boot shots tap their way in
 extern bool gymOpen, playerOpen;
@@ -261,6 +263,17 @@ static int shotMode(const char *screen, const char *out, int lvl, int iv, int de
   else if (!strcmp(screen, "btlmenu")) { startTrainerBattle(3, false); }
   else if (!strcmp(screen, "btlswitch")) { startTrainerBattle(3, false); btlMenu = 2; }
   else if (!strcmp(screen, "btlmoves")) { startTrainerBattle(3, false); btlMenu = 1; }
+  else if (!strcmp(screen, "btlrun"))  { startTrainerBattle(3, false); btlRunAsk = true; }
+  else if (!strcmp(screen, "btlpick6")) {     // after a faint, a squad of six
+    for (int i = 0; i < 5; i++) { PartyMon m; m.dex = 25 + i; m.level = 30;
+      m.ivAtk = m.ivDef = m.ivSpe = m.ivHp = 20; party.add(m); }
+    startTrainerBattle(3, false);
+    btlYou.hp = 0; btlForcedPick = true; btlMenu = 2;
+  }
+  else if (!strcmp(screen, "btldig")) {       // yours has gone underground
+    startTrainerBattle(3, false);
+    for (uint8_t i = 1; i < MOVE_COUNT; i++) if (!strcmp(MOVE_TBL[i].name, "DIG")) btlYou.charging = i;
+  }
   else if (!strcmp(screen, "battleanim")) {
     startBattle(9, 50);
     btlFoe.hp = btlFoe.maxHp / 3;      // bar mid-drain
