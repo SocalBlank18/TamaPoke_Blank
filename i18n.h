@@ -145,6 +145,11 @@ enum StrId : uint8_t {
   S_BTL_DIG, S_BTL_FLY, S_BTL_DODGE, // DIG/FLY's first turn, and an attack it dodged
   S_BTL_RUN_ASK,                     // confirming RUN
   S_BTL_PICK,                        // after a faint: choose who goes in next
+  S_WX_RAIN_START, S_WX_SUN_START, S_WX_SAND_START, S_WX_HAIL_START,   // weather (v3.20)
+  S_WX_RAIN_END, S_WX_SUN_END, S_WX_SAND_END, S_WX_HAIL_END,
+  S_WX_SAND_HURT, S_WX_HAIL_HURT,    // "%s is buffeted by sand!"
+  S_BTL_FAILED,                      // a status or weather move that did nothing
+  S_WX_RAIN, S_WX_SUN, S_WX_SAND, S_WX_HAIL,   // the short tag on the battle screen
   STR_COUNT
 };
 

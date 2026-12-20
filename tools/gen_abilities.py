@@ -21,7 +21,7 @@ removed (the panel font is ASCII-only; German umlauts become AE/OE/UE, as the
 natures already do). There is no official Portuguese, so PT uses English -- the
 same thing the species and type names do in every language.
 """
-import csv, io, os, subprocess, sys, unicodedata
+import csv, io, os, re, subprocess, sys, unicodedata
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -52,6 +52,9 @@ moxie beast-boost justified rattled weak-armor anger-point
 compound-eyes no-guard tangled-feet hustle skill-link
 shed-skin speed-boost poison-heal early-bird truant
 quick-feet stall prankster
+drizzle drought sand-stream snow-warning cloud-nine air-lock
+swift-swim chlorophyll sand-rush slush-rush sand-veil snow-cloak
+rain-dish ice-body hydration leaf-guard solar-power sand-force overcoat
 """.split()
 IMPLEMENTED = list(dict.fromkeys(IMPLEMENTED))   # keep order, drop repeats
 
@@ -121,6 +124,30 @@ def main():
         if not c:
             c = r[:1]
         chosen[p] = c
+
+    # The per-species table is FROZEN once it exists. A creature stores slot 1
+    # or 2 INTO this table (Pet::abilSlot, PartyMon::abil), and the table was
+    # first built preferring abilities that were implemented at the time -- so
+    # implementing more (weather, v3.20) and rebuilding would reshuffle rows and
+    # silently change the ability of creatures players already own. Same rule as
+    # the move list's APPEND-ONLY marker: never reinterpret stored data. Newly
+    # implemented abilities simply start WORKING where the table already holds
+    # them. --refreeze rebuilds it on purpose (and breaks that promise).
+    frozen_path = os.path.join(ROOT, "ability_data.cpp")
+    if os.path.exists(frozen_path) and "--refreeze" not in sys.argv:
+        rows_re = re.compile(r"^\s*\{ (AB_\w+), (AB_\w+) \},\s*// (\d+) ", re.M)
+        frozen = {int(n): [x, y] for x, y, n in rows_re.findall(open(frozen_path).read())}
+        if len(frozen) != DEX_COUNT:
+            sys.exit(f"ability_data.cpp holds {len(frozen)} species rows, expected {DEX_COUNT}: "
+                     "an expansion needs new rows appended, not a rebuild -- see --refreeze")
+        def back(c):
+            return None if c == "AB_NONE" else c[3:].lower().replace("_", "-")
+        for p_ in range(1, DEX_COUNT + 1):
+            got = [back(c) for c in frozen[p_] if back(c)]
+            for g in got:
+                if g not in by_ident:
+                    sys.exit(f"frozen table names an ability PokeAPI does not have: {g}")
+            chosen[p_] = got
 
     # enum: implemented first, then the display-only ones that species use --
     # and the ones gym leaders' Pokemon have in their own games

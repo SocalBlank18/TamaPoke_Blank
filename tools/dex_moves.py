@@ -57,6 +57,12 @@ EF_MULTI = 8        # hits 2-5 times, power is per hit
 EF_HEAL = 9         # param = percent of max VIT restored
 EF_RECHARGE = 10    # user loses the following turn, exposed
 EF_CHARGE = 11      # turn 1 charges; param 1 = invulnerable while charging
+EF_AILMENT = 12     # a STATUS move whose whole job is `ailment` (chance 100);
+                    # param 1 = TOXIC's badly-poisoned, which worsens each turn
+EF_WEATHER = 13     # param = the weather it brings for 5 turns (battle.h WX_*)
+
+# Weather, for EF_WEATHER's param. Must match battle.h.
+WX_RAIN, WX_SUN, WX_SAND, WX_HAIL = 1, 2, 3, 4
 
 # Stat bitmask for EF_STAGE. One delta applies to every bit set, which is how
 # DRAGON DANCE (ATK+SPE) and BULK UP (ATK+DEF) get to be one table row.
@@ -218,6 +224,27 @@ MOVES = [
     # STAB; Darkrai is SpA 135 / Atk 90, so neither was usable to it. It learns
     # DARK PULSE by level-up at 27, so this is its real move, not a contrivance.
     ("DARK PULSE",   "dark-pulse",    'dark',     MC_SPEC,  80, 100, EF_NONE,      0, 0, 0, TG_FOE),  # LATER (Gen 4)
+    #
+    # v3.20: moves whose whole job is a status condition. Until now a status
+    # only ever came as a side effect of an attack, and NOTHING could put a
+    # creature to sleep -- so Insomnia, Vital Spirit and Early Bird never did a
+    # thing. Accuracy is the modern games' (THUNDER WAVE 90, the powders 75).
+    ("THUNDER WAVE", "thunder-wave",  'electric', MC_STATUS, 0,  90, EF_AILMENT,   0, 0, 0, TG_FOE, AIL_PARA, 100),
+    ("SLEEP POWDER", "sleep-powder",  'grass',    MC_STATUS, 0,  75, EF_AILMENT,   0, 0, 0, TG_FOE, AIL_SLEEP, 100),
+    ("STUN SPORE",   "stun-spore",    'grass',    MC_STATUS, 0,  75, EF_AILMENT,   0, 0, 0, TG_FOE, AIL_PARA, 100),
+    ("POISONPOWDER", "poison-powder", 'poison',   MC_STATUS, 0,  75, EF_AILMENT,   0, 0, 0, TG_FOE, AIL_POISON, 100),  # the games' Gen 1-5 spelling: 12 characters
+    ("HYPNOSIS",     "hypnosis",      'psychic',  MC_STATUS, 0,  60, EF_AILMENT,   0, 0, 0, TG_FOE, AIL_SLEEP, 100),
+    ("SING",         "sing",          'normal',   MC_STATUS, 0,  55, EF_AILMENT,   0, 0, 0, TG_FOE, AIL_SLEEP, 100),
+    ("TOXIC",        "toxic",         'poison',   MC_STATUS, 0,  90, EF_AILMENT,   1, 0, 0, TG_FOE, AIL_POISON, 100),
+    ("WILL-O-WISP",  "will-o-wisp",   'fire',     MC_STATUS, 0,  85, EF_AILMENT,   0, 0, 0, TG_FOE, AIL_BURN, 100),
+    ("CONFUSE RAY",  "confuse-ray",   'ghost',    MC_STATUS, 0, 100, EF_AILMENT,   0, 0, 0, TG_FOE, AIL_CONFUSE, 100),
+    #
+    # v3.20: weather, five turns. 136 species' abilities did nothing until now
+    # because there was no weather for Swift Swim or Chlorophyll to answer to.
+    ("RAIN DANCE",   "rain-dance",    'water',    MC_STATUS, 0,   0, EF_WEATHER,   WX_RAIN, 0, 0, TG_SELF),
+    ("SUNNY DAY",    "sunny-day",     'fire',     MC_STATUS, 0,   0, EF_WEATHER,   WX_SUN,  0, 0, TG_SELF),
+    ("SANDSTORM",    "sandstorm",     'rock',     MC_STATUS, 0,   0, EF_WEATHER,   WX_SAND, 0, 0, TG_SELF),
+    ("HAIL",         "hail",          'ice',      MC_STATUS, 0,   0, EF_WEATHER,   WX_HAIL, 0, 0, TG_SELF),
 ]
 
 # Accuracy drops (SAND ATTACK, SMOKESCREEN, FLASH) are deliberately left out:

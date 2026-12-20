@@ -88,6 +88,8 @@ def main():
              '  EF_HEAL,        // param = % de vitalidad maxima curada\n'
              '  EF_RECHARGE,    // pierde el turno siguiente, expuesto\n'
              '  EF_CHARGE,      // turno 1 carga; param 1 = invulnerable mientras\n'
+             '  EF_AILMENT,     // a status move: `ailment` is the whole point; param 1 = badly poisoned\n'
+             '  EF_WEATHER,     // param = weather for 5 turns (battle.h WX_*)\n'
              '};\n\n')
 
     o.append('// Mascara de stats para EF_STAGE: un solo delta se aplica a\n'
@@ -134,9 +136,10 @@ def main():
                                ('ST_SPD', ST_SPD), ('ST_SPE', ST_SPE)) if m & b]
         return ' | '.join(bits)
 
-    EFN = {0: 'EF_NONE', 1: 'EF_STAGE', 2: 'EF_RECOIL', 3: 'EF_DRAIN', 4: 'EF_FIXED_LVL',
-           5: 'EF_FIXED', 6: 'EF_PRIORITY', 7: 'EF_NEVER_MISS', 8: 'EF_MULTI',
-           9: 'EF_HEAL', 10: 'EF_RECHARGE', 11: 'EF_CHARGE'}
+    # Read from dex_moves.py, not restated: a hand-kept copy here did not know
+    # EF_AILMENT and EF_WEATHER the day they were added.
+    import dex_moves as _dm
+    EFN = {v: k for k, v in vars(_dm).items() if k.startswith('EF_') and isinstance(v, int)}
 
     o.append('static const MoveEntry MOVE_TBL[MOVE_COUNT] = {\n')
     o.append('  { "-", T_NORMAL, MC_STATUS, 0, 0, EF_NONE, 0, 0, 0, TG_SELF, AIL_NONE, 0 },  // 0: sin usar\n')
