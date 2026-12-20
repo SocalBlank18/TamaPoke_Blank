@@ -62,6 +62,54 @@ static uint16_t statNow(const Combatant &c, uint8_t idx, bool useStages = true) 
   return clampStat(v);
 }
 
+// ---------- weather ----------
+
+BattleField battleField;
+
+void battleFieldReset() { battleField = BattleField(); }
+
+uint8_t battleWeather(const Combatant &a, const Combatant &b) {
+  if (battleField.weather == WX_NONE) return WX_NONE;
+  // Cloud Nine and Air Lock leave the weather up but take away its effects.
+  if (a.ability == AB_CLOUD_NINE || a.ability == AB_AIR_LOCK ||
+      b.ability == AB_CLOUD_NINE || b.ability == AB_AIR_LOCK)
+    return WX_NONE;
+  return battleField.weather;
+}
+
+static bool startWeather(uint8_t wx, TurnLog &log) {
+  if (wx == WX_NONE || battleField.weather == wx) return false;
+  battleField.weather = wx;
+  battleField.turns = WEATHER_TURNS;
+  log.weatherSet = wx;
+  return true;
+}
+
+void battleWeatherTick(TurnLog &log) {
+  log = TurnLog();
+  if (battleField.weather == WX_NONE) return;
+  if (battleField.turns > 0) battleField.turns--;
+  if (battleField.turns == 0) {
+    log.weatherEnded = battleField.weather;
+    battleField.weather = WX_NONE;
+  }
+}
+
+static bool isPowder(const MoveEntry &m) {
+  return strstr(m.name, "POWDER") || strstr(m.name, "SPORE");
+}
+
+static uint16_t effAgainst(const Combatant &atk, uint8_t type, const Combatant &def);
+static uint8_t defAb(const Combatant &atk, const Combatant &def);
+
+// Status moves ignore the type chart, with two exceptions from the games:
+// THUNDER WAVE cannot paralyse a GROUND type, and powders and spores do nothing
+// to GRASS types (or through Overcoat).
+static bool statusMoveImmune(const Combatant &atk, const Combatant &def, const MoveEntry &m) {
+  return (m.type == T_ELECTRIC && effAgainst(atk, T_ELECTRIC, def) == 0) ||
+         (isPowder(m) && (hasStab(def.dex, T_GRASS) || defAb(atk, def) == AB_OVERCOAT));
+}
+
 // ---------- ability helpers ----------
 
 // Mold Breaker: the attacker ignores whatever the defender's ability would do
@@ -110,8 +158,11 @@ uint8_t battleAbilityImmunity(const Combatant &atk, const Combatant &def, uint8_
   return AB_NONE;
 }
 
-// Abilities that refuse an ailment outright.
-static bool abilityBlocksAilment(uint8_t ab, uint8_t ail) {
+// Abilities that refuse an ailment outright. `wx` is the weather as it acts
+// (battleWeather), for Leaf Guard and for the sun, which nothing freezes in.
+static bool abilityBlocksAilment(uint8_t ab, uint8_t ail, uint8_t wx = WX_NONE) {
+  if (wx == WX_SUN && ail == AIL_FREEZE) return true;
+  if (wx == WX_SUN && ab == AB_LEAF_GUARD && ail != AIL_CONFUSE) return true;
   switch (ab) {
     case AB_LIMBER:       return ail == AIL_PARA;
     case AB_INSOMNIA: case AB_VITAL_SPIRIT: case AB_SWEET_VEIL: return ail == AIL_SLEEP;
@@ -123,16 +174,12 @@ static bool abilityBlocksAilment(uint8_t ab, uint8_t ail) {
   return false;
 }
 
-// Gives `c` an ailment if nothing stops it: an existing status, its own type,
-// or `blockAb` (the ability that counts -- AB_NONE when Mold Breaker is at work).
-static bool inflict(Combatant &c, uint8_t ail, uint8_t blockAb) {
+// Would `ail` take hold on `c`? The ONE answer: inflict() asks it before acting
+// and the AI asks it before spending a turn on a status move.
+static bool wouldInflict(const Combatant &c, uint8_t ail, uint8_t blockAb, uint8_t wx) {
   if (c.fainted() || ail == AIL_NONE) return false;
-  if (abilityBlocksAilment(blockAb, ail)) return false;
-  if (ail == AIL_CONFUSE) {
-    if (c.confuseTurns) return false;
-    c.confuseTurns = 2 + random(3);
-    return true;
-  }
+  if (abilityBlocksAilment(blockAb, ail, wx)) return false;
+  if (ail == AIL_CONFUSE) return c.confuseTurns == 0;
   if (c.ailment != AIL_NONE) return false;
   // a type cannot be given the status it is made of
   if ((ail == AIL_BURN && hasStab(c.dex, T_FIRE)) ||
@@ -140,7 +187,19 @@ static bool inflict(Combatant &c, uint8_t ail, uint8_t blockAb) {
       (ail == AIL_POISON && (hasStab(c.dex, T_POISON) || hasStab(c.dex, T_STEEL))) ||
       (ail == AIL_PARA && hasStab(c.dex, T_ELECTRIC)))
     return false;
+  return true;
+}
+
+// Gives `c` an ailment if nothing stops it: an existing status, its own type,
+// or `blockAb` (the ability that counts -- AB_NONE when Mold Breaker is at work).
+static bool inflict(Combatant &c, uint8_t ail, uint8_t blockAb, uint8_t wx = WX_NONE) {
+  if (!wouldInflict(c, ail, blockAb, wx)) return false;
+  if (ail == AIL_CONFUSE) {
+    c.confuseTurns = 2 + random(3);
+    return true;
+  }
   c.ailment = ail;
+  c.toxicN = 0;
   if (ail == AIL_SLEEP) c.ailTurns = 2 + random(3);
   return true;
 }
@@ -233,7 +292,10 @@ uint16_t battleDamage(const Combatant &atk, const Combatant &def, uint8_t mv,
   if (phys && atk.ability == AB_HUSTLE) A = A * 3 / 2;
   if (phys && atk.ability == AB_GUTS && atk.ailment != AIL_NONE) A = A * 3 / 2;
   if (dAb == AB_THICK_FAT && (type == T_FIRE || type == T_ICE)) A /= 2;
+  uint8_t wx = battleWeather(atk, def);
+  if (!phys && atk.ability == AB_SOLAR_POWER && wx == WX_SUN) A = A * 3 / 2;
   // defender's stat
+  if (!phys && wx == WX_SAND && hasStab(def.dex, T_ROCK)) D = D * 3 / 2;   // Gen 4+
   if (phys && dAb == AB_FUR_COAT) D *= 2;
   if (phys && dAb == AB_MARVEL_SCALE && def.ailment != AIL_NONE) D = D * 3 / 2;
   if (!D) D = 1;
@@ -254,11 +316,19 @@ uint16_t battleDamage(const Combatant &atk, const Combatant &def, uint8_t mv,
   if (atk.ability == AB_SHEER_FORCE && m.ailment != AIL_NONE && m.ailChance)
     power = power * 13 / 10;
   if (atk.ability == AB_NORMALIZE) power = power * 6 / 5;
+  if (atk.ability == AB_SAND_FORCE && wx == WX_SAND &&
+      (type == T_ROCK || type == T_GROUND || type == T_STEEL))
+    power = power * 13 / 10;
+  // SOLAR BEAM is half power in any weather but sun
+  if (m.effect == EF_CHARGE && type == T_GRASS && wx != WX_NONE && wx != WX_SUN) power /= 2;
   if (!power) power = 1;
 
   uint32_t dmg = (2UL * atk.level / 5 + 2) * power * A / D / 50 + 2;
   if (crit) dmg = (atk.ability == AB_SNIPER) ? dmg * 3 : dmg * 2;
   if (hasStab(atk.dex, type)) dmg = (atk.ability == AB_ADAPTABILITY) ? dmg * 2 : dmg * 3 / 2;
+  // rain powers water and douses fire; sun the other way round
+  if ((wx == WX_RAIN && type == T_WATER) || (wx == WX_SUN && type == T_FIRE)) dmg = dmg * 3 / 2;
+  if ((wx == WX_RAIN && type == T_FIRE) || (wx == WX_SUN && type == T_WATER)) dmg /= 2;
   dmg = dmg * eff / 100;
   if (eff < 100 && atk.ability == AB_TINTED_LENS) dmg *= 2;
   if (eff > 100 && (dAb == AB_FILTER || dAb == AB_SOLID_ROCK || dAb == AB_PRISM_ARMOR))
@@ -286,7 +356,14 @@ bool battleMovesFirst(const Combatant &a, uint8_t ma,
   // Stall moves last within its priority, whatever its speed
   bool sa_ = a.ability == AB_STALL, sb_ = b.ability == AB_STALL;
   if (sa_ != sb_) return sb_;
-  uint16_t sa = statNow(a, SI_SPE), sb = statNow(b, SI_SPE);
+  uint32_t sa = statNow(a, SI_SPE), sb = statNow(b, SI_SPE);
+  uint8_t wx = battleWeather(a, b);
+  auto rush = [wx](const Combatant &c) {
+    return (wx == WX_RAIN && c.ability == AB_SWIFT_SWIM) || (wx == WX_SUN && c.ability == AB_CHLOROPHYLL) ||
+           (wx == WX_SAND && c.ability == AB_SAND_RUSH)  || (wx == WX_HAIL && c.ability == AB_SLUSH_RUSH);
+  };
+  if (rush(a)) sa *= 2;
+  if (rush(b)) sb *= 2;
   if (sa != sb) return sa > sb;
   return random(2) == 0;               // a genuine speed tie is a coin flip
 }
@@ -300,6 +377,12 @@ bool battleHidden(const Combatant &c) {
 
 // ---------- switching in ----------
 
+// Leaving the field. TOXIC stays a bad poison but its counter starts over at
+// 1/16, as in Gen 3-4 -- switching out is the counterplay to TOXIC.
+void battleSwitchOut(Combatant &c) {
+  if (c.toxicN) c.toxicN = 1;
+}
+
 void battleSwitchIn(Combatant &in, Combatant &foe, TurnLog &log) {
   log = TurnLog();
   if (in.entered || in.fainted()) return;
@@ -312,6 +395,12 @@ void battleSwitchIn(Combatant &in, Combatant &foe, TurnLog &log) {
       log.noteAbility(fa, 1);
     else
       changeStages(foe, ST_ATK, -1, true, fa, log, 1);
+  }
+  // Drizzle, Drought, Sand Stream, Snow Warning: five turns, as from Gen 6 on
+  {
+    uint8_t wx = in.ability == AB_DRIZZLE ? WX_RAIN : in.ability == AB_DROUGHT ? WX_SUN :
+                 in.ability == AB_SAND_STREAM ? WX_SAND : in.ability == AB_SNOW_WARNING ? WX_HAIL : WX_NONE;
+    if (wx != WX_NONE && startWeather(wx, log)) log.noteAbility(in.ability, 0);
   }
   if (in.ability == AB_DOWNLOAD && !foe.fainted()) {
     log.noteAbility(AB_DOWNLOAD, 0);
@@ -367,7 +456,9 @@ void battleAct(Combatant &atk, Combatant &def, uint8_t mv, TurnLog &log) {
 
   // a wound-up EF_CHARGE move fires this turn instead of whatever was picked
   if (atk.charging) { mv = atk.charging; atk.charging = 0; }
-  else if (mv && mv < MOVE_COUNT && MOVE_TBL[mv].effect == EF_CHARGE) {
+  else if (mv && mv < MOVE_COUNT && MOVE_TBL[mv].effect == EF_CHARGE &&
+           !(MOVE_TBL[mv].type == T_GRASS && battleWeather(atk, def) == WX_SUN)) {
+    // (SOLAR BEAM fires at once in the sun)
     atk.charging = mv;
     log.charged = true;
     return;
@@ -389,8 +480,15 @@ void battleAct(Combatant &atk, Combatant &def, uint8_t mv, TurnLog &log) {
     log.dodged = true;
     return;
   }
-  if (m.acc && m.effect != EF_NEVER_MISS && !noGuard) {
+  uint8_t wx = battleWeather(atk, def);
+  // THUNDER cannot miss in rain and is 50% in sun; BLIZZARD cannot miss in hail
+  bool sureInWeather = (wx == WX_RAIN && !strcmp(m.name, "THUNDER")) ||
+                       (wx == WX_HAIL && !strcmp(m.name, "BLIZZARD"));
+  if (m.acc && m.effect != EF_NEVER_MISS && !noGuard && !sureInWeather) {
     uint32_t acc = m.acc;
+    if (wx == WX_SUN && !strcmp(m.name, "THUNDER")) acc = 50;
+    if ((wx == WX_SAND && dAb == AB_SAND_VEIL) || (wx == WX_HAIL && dAb == AB_SNOW_CLOAK))
+      acc = acc * 4 / 5;
     if (atk.ability == AB_COMPOUND_EYES) acc = acc * 13 / 10;
     if (phys && atk.ability == AB_HUSTLE) acc = acc * 4 / 5;
     if (dAb == AB_TANGLED_FEET && def.confuseTurns) acc = acc * 3 / 4;
@@ -401,6 +499,17 @@ void battleAct(Combatant &atk, Combatant &def, uint8_t mv, TurnLog &log) {
     if (m.effect == EF_HEAL) {
       heal(atk, (uint32_t)atk.maxHp * (m.param > 0 ? m.param : 50) / 100);
       log.healed = true;
+    } else if (m.effect == EF_AILMENT) {
+      if (statusMoveImmune(atk, def, m)) { log.immune = true; return; }
+      if (!inflict(def, m.ailment, dAb, wx)) { log.failed = true; return; }
+      log.inflicted = m.ailment;
+      if (m.ailment == AIL_POISON && m.param == 1) def.toxicN = 1;   // badly poisoned
+      if (def.ability == AB_SYNCHRONIZE &&
+          (m.ailment == AIL_BURN || m.ailment == AIL_PARA || m.ailment == AIL_POISON) &&
+          inflict(atk, m.ailment, atk.ability, wx))
+        log.noteAbility(AB_SYNCHRONIZE, 1);
+    } else if (m.effect == EF_WEATHER) {
+      if (!startWeather((uint8_t)m.param, log)) log.failed = true;   // already that weather
     } else if (m.effect == EF_STAGE) {
       bool self = (m.target == TG_SELF);
       Combatant &t = self ? atk : def;
@@ -468,12 +577,12 @@ void battleAct(Combatant &atk, Combatant &def, uint8_t mv, TurnLog &log) {
   if (atk.ability == AB_SERENE_GRACE) chance *= 2;
   if (atk.ability == AB_SHEER_FORCE || dAb == AB_SHIELD_DUST) chance = 0;
   if (m.ailment != AIL_NONE && chance && !def.fainted() && random(100) < chance) {
-    if (inflict(def, m.ailment, dAb)) {
+    if (inflict(def, m.ailment, dAb, wx)) {
       log.inflicted = m.ailment;
       // Synchronize hands a burn, paralysis or poison straight back
       if (def.ability == AB_SYNCHRONIZE &&
           (m.ailment == AIL_BURN || m.ailment == AIL_PARA || m.ailment == AIL_POISON) &&
-          inflict(atk, m.ailment, atk.ability))
+          inflict(atk, m.ailment, atk.ability, wx))
         log.noteAbility(AB_SYNCHRONIZE, 1);
     }
   }
@@ -491,7 +600,7 @@ void battleAct(Combatant &atk, Combatant &def, uint8_t mv, TurnLog &log) {
         static const uint8_t SPORE[3] = { AIL_POISON, AIL_PARA, AIL_SLEEP };
         if (!hasStab(atk.dex, T_GRASS)) give = SPORE[random(3)];   // grass is immune to spores
       }
-      if (give != AIL_NONE && inflict(atk, give, atk.ability)) log.noteAbility(da, 1);
+      if (give != AIL_NONE && inflict(atk, give, atk.ability, wx)) log.noteAbility(da, 1);
     }
     if (!atk.fainted() && !noIndirect && (da == AB_ROUGH_SKIN || da == AB_IRON_BARBS)) {
       hurt(atk, fraction(atk, 8));
@@ -502,7 +611,7 @@ void battleAct(Combatant &atk, Combatant &def, uint8_t mv, TurnLog &log) {
       log.noteAbility(da, 1);
     }
     if (atk.ability == AB_POISON_TOUCH && !def.fainted() && random(100) < 30 &&
-        inflict(def, AIL_POISON, dAb))
+        inflict(def, AIL_POISON, dAb, wx))
       log.noteAbility(AB_POISON_TOUCH, 0);
   }
 
@@ -537,12 +646,48 @@ void battleAct(Combatant &atk, Combatant &def, uint8_t mv, TurnLog &log) {
 
 // ---------- end of turn ----------
 
-void battleEndTurn(Combatant &c, TurnLog &log) {
+void battleEndTurn(Combatant &c, TurnLog &log, const Combatant *foe) {
   log = TurnLog();
   if (c.fainted()) return;
+  uint8_t wx = battleWeather(c, foe ? *foe : c);
+  bool guard = c.ability == AB_MAGIC_GUARD;
+
+  // --- the weather, first, as in the games
+  if (wx == WX_SAND || wx == WX_HAIL) {
+    bool sandProof = hasStab(c.dex, T_ROCK) || hasStab(c.dex, T_GROUND) || hasStab(c.dex, T_STEEL) ||
+                     c.ability == AB_SAND_VEIL || c.ability == AB_SAND_RUSH || c.ability == AB_SAND_FORCE;
+    bool hailProof = hasStab(c.dex, T_ICE) || c.ability == AB_ICE_BODY ||
+                     c.ability == AB_SNOW_CLOAK || c.ability == AB_SLUSH_RUSH;
+    if (wx == WX_HAIL && c.ability == AB_ICE_BODY && c.hp < c.maxHp) {
+      heal(c, fraction(c, 16)); log.healed = true; log.noteAbility(AB_ICE_BODY, 0);
+    } else if (!guard && c.ability != AB_OVERCOAT && !(wx == WX_SAND ? sandProof : hailProof)) {
+      uint16_t chip = fraction(c, 16);
+      hurt(c, chip);
+      log.damage = chip;
+      log.weatherHurt = wx;
+      log.targetFainted = c.fainted();
+      if (c.fainted()) return;
+    }
+  }
+  if (wx == WX_RAIN && c.hp < c.maxHp) {
+    if (c.ability == AB_RAIN_DISH) { heal(c, fraction(c, 16)); log.healed = true; log.noteAbility(AB_RAIN_DISH, 0); }
+    if (c.ability == AB_DRY_SKIN)  { heal(c, fraction(c, 8));  log.healed = true; log.noteAbility(AB_DRY_SKIN, 0); }
+  }
+  if (wx == WX_SUN && !guard && (c.ability == AB_DRY_SKIN || c.ability == AB_SOLAR_POWER)) {
+    hurt(c, fraction(c, 8));
+    log.noteAbility(c.ability, 0);
+    log.targetFainted = c.fainted();
+    if (c.fainted()) return;
+  }
+  // Hydration washes a status off in the rain; Shed Skin is a 30% shake
+  if (c.ailment != AIL_NONE && c.ability == AB_HYDRATION && wx == WX_RAIN) {
+    c.ailment = AIL_NONE; c.ailTurns = 0; c.toxicN = 0;
+    log.noteAbility(AB_HYDRATION, 0);
+  }
   if (c.ailment != AIL_NONE && c.ability == AB_SHED_SKIN && random(100) < 30) {
     c.ailment = AIL_NONE;
     c.ailTurns = 0;
+    c.toxicN = 0;
     log.noteAbility(AB_SHED_SKIN, 0);
   }
   if (c.ailment == AIL_POISON && c.ability == AB_POISON_HEAL) {
@@ -551,10 +696,16 @@ void battleEndTurn(Combatant &c, TurnLog &log) {
       log.healed = true;
       log.noteAbility(AB_POISON_HEAL, 0);
     }
-  } else if ((c.ailment == AIL_BURN || c.ailment == AIL_POISON) && c.ability != AB_MAGIC_GUARD) {
+  } else if ((c.ailment == AIL_BURN || c.ailment == AIL_POISON) && !guard) {
+    // TOXIC: 1/16 the first turn, 2/16 the next, and so on (capped at 15/16)
     uint16_t chip = fraction(c, 16);
+    if (c.ailment == AIL_POISON && c.toxicN) {
+      chip = (uint32_t)c.maxHp * c.toxicN / 16;
+      if (!chip) chip = 1;
+      if (c.toxicN < 15) c.toxicN++;
+    }
     hurt(c, chip);
-    log.damage = chip;
+    log.damage += chip;
     log.inflicted = c.ailment;
     log.targetFainted = c.fainted();
   }
@@ -566,12 +717,30 @@ void battleEndTurn(Combatant &c, TurnLog &log) {
 
 // ---------- move choice ----------
 
+// A status or weather move that cannot do anything right now: the status would
+// not take hold, or that weather is already up. Both AIs ask this one question.
+static bool aiPointless(const Combatant &self, const Combatant &foe, uint8_t mv) {
+  const MoveEntry &m = MOVE_TBL[mv];
+  if (m.effect == EF_WEATHER) return battleField.weather == (uint8_t)m.param;
+  if (m.effect == EF_AILMENT) {
+    uint8_t ab = self.ability == AB_MOLD_BREAKER ? (uint8_t)AB_NONE : foe.ability;
+    return statusMoveImmune(self, foe, m) || !wouldInflict(foe, m.ailment, ab, battleWeather(self, foe));
+  }
+  return false;
+}
+
 uint8_t aiChooseMove(const Combatant &self, const Combatant &foe, bool smart) {
   uint8_t legal[MOVE_SLOTS], n = 0;
   for (int i = 0; i < MOVE_SLOTS; i++)
     if (self.moves[i] && self.moves[i] < MOVE_COUNT) legal[n++] = self.moves[i];
   if (!n) return 0;
-  if (!smart) return legal[random(n)];
+  if (!smart) {
+    // Easy stays random, but not silly: a SANDSTORM into its own sandstorm, or
+    // a second THUNDER WAVE, read as a bug rather than as an easy opponent.
+    uint8_t useful[MOVE_SLOTS], u = 0;
+    for (uint8_t i = 0; i < n; i++) if (!aiPointless(self, foe, legal[i])) useful[u++] = legal[i];
+    return u ? useful[random(u)] : legal[random(n)];
+  }
 
   int16_t bestScore = -32768;
   uint8_t best = legal[0];
@@ -596,6 +765,32 @@ uint8_t aiChooseMove(const Combatant &self, const Combatant &foe, bool smart) {
         sc = 26 - (stacked * 12 / hit);
         // and never set up when one more hit would finish you
         if (self.hp * 3 < self.maxHp) sc -= 40;
+      } else if (m.effect == EF_AILMENT) {
+        if (aiPointless(self, foe, mv)) {
+          sc = -1000;                       // it would fail: never waste the turn
+        } else {
+          // worth a share of what the foe has left; sleep most, confusion least
+          int k = m.ailment == AIL_SLEEP ? 45 : m.ailment == AIL_CONFUSE ? 20 :
+                  (m.ailment == AIL_POISON && m.param == 1) ? 35 : 28;
+          if (m.ailment == AIL_PARA && statNow(foe, SI_SPE) > statNow(self, SI_SPE)) k += 15;
+          if (m.ailment == AIL_BURN && foe.base[SI_ATK] > foe.base[SI_SPA]) k += 15;
+          sc = (int32_t)foe.hp * k / 100;
+          sc = sc * (m.acc ? m.acc : 100) / 100;
+          if (self.hp * 3 < self.maxHp) sc /= 3;   // no time for it when nearly out
+        }
+      } else if (m.effect == EF_WEATHER) {
+        if (aiPointless(self, foe, mv)) {
+          sc = -1000;                       // already that weather
+        } else {
+          int k = 8;
+          uint8_t w = (uint8_t)m.param;
+          if ((w == WX_RAIN && hasStab(self.dex, T_WATER)) || (w == WX_SUN && hasStab(self.dex, T_FIRE))) k += 15;
+          if ((w == WX_RAIN && hasStab(foe.dex, T_FIRE)) || (w == WX_SUN && hasStab(foe.dex, T_WATER))) k += 10;
+          if ((w == WX_RAIN && self.ability == AB_SWIFT_SWIM) || (w == WX_SUN && self.ability == AB_CHLOROPHYLL) ||
+              (w == WX_SAND && self.ability == AB_SAND_RUSH) || (w == WX_HAIL && self.ability == AB_SLUSH_RUSH))
+            k += 20;
+          sc = (int32_t)foe.hp * k / 100;
+        }
       } else {
         sc = 5;
       }
@@ -609,7 +804,8 @@ uint8_t aiChooseMove(const Combatant &self, const Combatant &foe, bool smart) {
       if (m.effect == EF_RECOIL) sc -= dmg / 6;
       if (m.effect == EF_CHARGE) sc -= dmg / 3;   // a turn spent winding up
       if (m.ailment != AIL_NONE && foe.ailment == AIL_NONE &&
-          self.ability != AB_SHEER_FORCE && !abilityBlocksAilment(foe.ability, m.ailment))
+          self.ability != AB_SHEER_FORCE &&
+          !abilityBlocksAilment(foe.ability, m.ailment, battleWeather(self, foe)))
         sc += m.ailChance / 4;
     }
     // A foe underground or in the air cannot be reached this turn: anything

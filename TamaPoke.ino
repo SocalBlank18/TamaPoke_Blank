@@ -42,7 +42,7 @@ static_assert(TA_REGIONS == GYM_REGIONS && TA_TRAINERS <= TRAINER_COUNT && TA_TE
 
 // Version del firmware. Subir este numero en cada release (y manifest.json para
 // el instalador web). Se muestra en la pantalla de ajustes y por serie al arrancar.
-#define FW_VERSION "3.19"
+#define FW_VERSION "3.20"
 
 Arduino_DataBus *bus = new Arduino_ESP32QSPI(
   LCD_CS, LCD_SCLK, LCD_SDIO0, LCD_SDIO1, LCD_SDIO2, LCD_SDIO3);
@@ -3509,8 +3509,18 @@ static StrId btlChargeMsg(uint8_t mv) {
   return MOVE_TBL[mv].type == T_GROUND ? S_BTL_DIG : S_BTL_FLY;
 }
 
+// The weather's own lines, wherever they came from (a move, Drizzle & co.,
+// running out). Indexed by WX_*, so a new weather is one row in each.
+static void btlNarrateWeather(const TurnLog &lg) {
+  static const StrId START[] = { S_WX_RAIN_START, S_WX_RAIN_START, S_WX_SUN_START, S_WX_SAND_START, S_WX_HAIL_START };
+  static const StrId END[]   = { S_WX_RAIN_END,   S_WX_RAIN_END,   S_WX_SUN_END,   S_WX_SAND_END,   S_WX_HAIL_END };
+  if (lg.weatherSet && lg.weatherSet <= WX_HAIL) btlSay("%s", T(START[lg.weatherSet]));
+  if (lg.weatherEnded && lg.weatherEnded <= WX_HAIL) btlSay("%s", T(END[lg.weatherEnded]));
+}
+
 static void btlNarrate(const Combatant &actor, const Combatant &target, const TurnLog &lg) {
   if (lg.skipped) { btlNarrateAbilities(actor, target, lg); return; }   // Truant
+  if (lg.weatherHurt) btlSay(T(lg.weatherHurt == WX_SAND ? S_WX_SAND_HURT : S_WX_HAIL_HURT), actor.name);
   btlSfxFor(lg);
   if (lg.hurtSelf) { btlSay(T(S_BTL_HURTSELF)); return; }
   if (lg.charged) {
@@ -3520,6 +3530,8 @@ static void btlNarrate(const Combatant &actor, const Combatant &target, const Tu
   }
   if (lg.move) btlSay(T(S_BTL_USED), actor.name, MOVE_TBL[lg.move].name);
   if (lg.dodged) { btlSay(T(S_BTL_DODGE), target.name); return; }
+  if (lg.failed) { btlSay("%s", T(S_BTL_FAILED)); return; }
+  btlNarrateWeather(lg);
   if (lg.missed) { btlSay(T(S_BTL_MISS), actor.name); return; }
   if (lg.immune) {
     // an ability that swallowed the move names itself instead of "no effect"
@@ -3562,6 +3574,7 @@ static void btlTrainerFoe(uint8_t slot) {
 }
 
 static void btlResetChoices() {
+  battleFieldReset();            // every battle starts with clear skies
   btlPickDue = btlForcedPick = btlAwaitPeerPick = btlRunAsk = false;
   btlRemoteHidden[0] = btlRemoteHidden[1] = false;
 }
@@ -3762,6 +3775,17 @@ static void btlApplyResult() {
   btlMsgCount = 0;
   btlRemoteHidden[1] = (r.flags & 0x08) != 0;
   btlRemoteHidden[0] = (r.flags & 0x10) != 0;
+  {
+    // the host owns the weather; the guest only says when it changes
+    uint8_t w = (r.flags >> 5) & 7;
+    if (w > WX_HAIL) w = WX_NONE;
+    if (w != battleField.weather) {
+      TurnLog wl;
+      if (w != WX_NONE) wl.weatherSet = w; else wl.weatherEnded = battleField.weather;
+      battleField.weather = w;
+      btlNarrateWeather(wl);
+    }
+  }
   if (r.hostMove) {
     if (btlRemoteHidden[1] && btlChargeHides(r.hostMove)) btlSay(T(btlChargeMsg(r.hostMove)), btlFoe.name);
     else btlSay(T(S_BTL_USED), btlFoe.name, MOVE_TBL[r.hostMove].name);
@@ -3856,6 +3880,7 @@ static void btlShipResult(uint8_t yourMove, uint8_t theirMove,
   if (btlYou.fainted() || btlFoe.fainted()) r.flags |= 0x04;
   if (battleHidden(btlYou)) r.flags |= 0x08;   // host's creature dug in / airborne
   if (battleHidden(btlFoe)) r.flags |= 0x10;   // the guest's
+  r.flags |= (battleField.weather & 7) << 5;   // the weather, for the guest's screen
   lan.sendResult((const uint8_t *)&r, (uint8_t)sizeof(r));
 }
 
@@ -3866,8 +3891,10 @@ static void btlResolve(uint8_t yourMove) {
   // the places a creature can be sent out -- one call cannot be forgotten.
   battleSwitchIn(btlYou, btlFoe, lg);
   btlNarrateAbilities(btlYou, btlFoe, lg);
+  btlNarrateWeather(lg);
   battleSwitchIn(btlFoe, btlYou, lg);
   btlNarrateAbilities(btlFoe, btlYou, lg);
+  btlNarrateWeather(lg);
   // Against another device the opponent's move comes off the wire, never from
   // the AI -- and the host is the only side that runs this at all.
   uint8_t foeMove;
@@ -3921,11 +3948,13 @@ static void btlResolve(uint8_t yourMove) {
   if (btlFoe.hp < hp0Foe) btlHitUntil[1] = now + BTL_HIT_MS;
   if (btlLink && btlLinkHost) btlShipResult(yourMove, foeMove, hp0You, hp0Foe);
   if (!btlYou.fainted() && !btlFoe.fainted()) {
-    battleEndTurn(btlYou, lg);
+    battleEndTurn(btlYou, lg, &btlFoe);
     if (lg.damage || lg.abil[0]) btlNarrate(btlYou, btlYou, lg);
-    battleEndTurn(btlFoe, lg);
+    battleEndTurn(btlFoe, lg, &btlYou);
     if (lg.damage || lg.abil[0]) btlNarrate(btlFoe, btlFoe, lg);
   }
+  battleWeatherTick(lg);           // the weather counts down once a turn
+  btlNarrateWeather(lg);
   // Someone went down. The replacement is NOT swapped in here -- that made the
   // change instant and read as a jump cut. Flag it, let the sprite drop out of
   // frame, and swap when the player dismisses the message.
@@ -4184,6 +4213,21 @@ void renderBattle() {
   // name like BLASTOISE was losing its first characters off the edge
   btlSide(82, 82, 300, 40, btlFoe, 1);    // foe reads top-left, sprite top-right
   btlSide(250, 190, 76, 168, btlYou, 0);  // you read bottom-right, sprite bottom-left
+  // the weather, top centre: "RAIN 3" (the guest is told the weather, not the turns)
+  if (battleField.weather != WX_NONE && battleField.weather <= WX_HAIL) {
+    static const StrId TAG[] = { S_WX_RAIN, S_WX_RAIN, S_WX_SUN, S_WX_SAND, S_WX_HAIL };
+    static const uint16_t TINT[] = { 0, 0x4C9F, 0xFD20, 0xC5A8, 0xBEFF };
+    char tag[20];
+    if (btlLink && !btlLinkHost) snprintf(tag, sizeof(tag), "%s", T(TAG[battleField.weather]));
+    else snprintf(tag, sizeof(tag), "%s %u", T(TAG[battleField.weather]), battleField.turns);
+    int w = (int)strlen(tag) * 6 + 16;
+    gfx->fillRoundRect(CX - w / 2, 40, w, 18, 9, TINT[battleField.weather]);
+    gfx->drawRoundRect(CX - w / 2, 40, w, 18, 9, UI_INK);
+    gfx->setTextColor(UI_INK);
+    gfx->setTextSize(1);
+    gfx->setCursor(CX - (int)strlen(tag) * 3, 45);
+    gfx->print(tag);
+  }
 
   // Waiting on the other device. Without this the screen is identical to the
   // one where it is your turn, so a tap that has been sent and a tap that was
@@ -4362,6 +4406,7 @@ static void btlDoSwap() {
 // Puts squad member i out in front. Shared by a voluntary switch and the
 // choice after a faint, so the two cannot drift apart.
 static void btlBringIn(uint8_t i) {
+  battleSwitchOut(btlYou);
   btlSquad[btlSquadAt] = btlYou;     // remember how battered it was
   btlSquadAt = i;
   btlYou = btlSquad[i];
@@ -4383,6 +4428,7 @@ static void btlSwitchTo(uint8_t i) {
 
 // The foe's side over LAN: the guest's choice, brought in on the host.
 static void btlBringInFoe(uint8_t to) {
+  battleSwitchOut(btlFoe);
   btlFoeSquad[btlFoeAt] = btlFoe;
   btlFoeAt = to;
   btlFoe = btlFoeSquad[to];

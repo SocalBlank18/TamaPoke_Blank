@@ -25,6 +25,7 @@ struct Combatant {
   uint8_t ailment = AIL_NONE;
   uint8_t ailTurns = 0;      // sleep/freeze countdown
   uint8_t confuseTurns = 0;  // confusion runs alongside a real ailment
+  uint8_t toxicN = 0;        // TOXIC: 0 = ordinary poison, else n/16 this turn and rising
   bool recharge = false;     // EF_RECHARGE spent this creature's next turn
   uint8_t charging = 0;      // EF_CHARGE move already wound up
   bool shiny = false;        // which sprite variant to stream
@@ -55,6 +56,10 @@ struct TurnLog {
   bool hurtSelf = false;   // confusion
   bool charged = false;    // spent the turn winding up
   bool dodged = false;     // missed because the target was underground / in the air
+  bool failed = false;     // a status or weather move that could not take hold
+  uint8_t weatherSet = 0;  // WX_* this action brought in (a move or Drizzle & co.)
+  uint8_t weatherEnded = 0;// WX_* that ran out this turn (battleWeatherTick)
+  uint8_t weatherHurt = 0; // WX_SAND / WX_HAIL chipped this creature (battleEndTurn)
   bool healed = false;
   bool targetFainted = false;
   // Abilities that visibly did something, in order, so the UI can name them:
@@ -80,8 +85,24 @@ bool battleMovesFirst(const Combatant &a, uint8_t ma,
 void battleAct(Combatant &atk, Combatant &def, uint8_t mv, TurnLog &log);
 
 // Burn and poison chip damage, applied to one creature after both have acted,
-// and the end-of-turn abilities (Speed Boost, Shed Skin, Poison Heal).
-void battleEndTurn(Combatant &c, TurnLog &log);
+// the end-of-turn abilities (Speed Boost, Shed Skin, Poison Heal), and what the
+// weather does to it (sandstorm and hail chip, Rain Dish, Dry Skin...). `foe`
+// is only needed so Cloud Nine on the OTHER side can calm the weather.
+void battleEndTurn(Combatant &c, TurnLog &log, const Combatant *foe = nullptr);
+
+// ---------- weather (v3.20) ----------
+// Weather belongs to the FIGHT, not to either creature, so it lives in one
+// battle-wide field. Five turns, as in the modern games, whoever starts it.
+enum Weather : uint8_t { WX_NONE = 0, WX_RAIN, WX_SUN, WX_SAND, WX_HAIL };
+#define WEATHER_TURNS 5
+struct BattleField { uint8_t weather = WX_NONE; uint8_t turns = 0; };
+extern BattleField battleField;
+void battleFieldReset();                      // every battle starts clear
+// The weather as it ACTS between these two -- WX_NONE if either has Cloud Nine
+// or Air Lock. The one answer every effect asks; never read the field directly.
+uint8_t battleWeather(const Combatant &a, const Combatant &b);
+// Once per turn, after both creatures' battleEndTurn: counts the weather down.
+void battleWeatherTick(TurnLog &log);
 
 // DIG and FLY: while one is winding up, its user is underground or in the air
 // and the other side's moves cannot reach it (`param 1` on an EF_CHARGE move in
@@ -92,6 +113,7 @@ bool battleHidden(const Combatant &c);
 // first time it is called for it -- so the turn code calls it for both sides at
 // the top of every turn, and nobody has to remember the ten places a creature
 // can enter a battle. abilWho 0 = `in`, 1 = `foe`.
+void battleSwitchOut(Combatant &c);
 void battleSwitchIn(Combatant &in, Combatant &foe, TurnLog &log);
 
 // The defender's ability that makes `mv` do nothing to it (Levitate, Volt

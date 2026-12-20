@@ -3,7 +3,7 @@
 [![Flash in browser](https://img.shields.io/badge/flash-in%20browser-FF6B00?logo=googlechrome&logoColor=white)](https://dylanpdao.github.io/TamaPoke/web/)
 [![MakerWorld](https://img.shields.io/badge/MakerWorld-3D%20case-00AE42?logo=bambulab&logoColor=white)](https://makerworld.com/es/models/2937822-tamapoke-a-pokemon-pokeball-tamagotchi)
 ![Board](https://img.shields.io/badge/board-ESP32--S3%20round%20AMOLED-E7352C?logo=espressif&logoColor=white)
-![Firmware](https://img.shields.io/badge/firmware-v3.19-8A2BE2)
+![Firmware](https://img.shields.io/badge/firmware-v3.20-8A2BE2)
 ![Code](https://img.shields.io/badge/code-MIT-blue)
 ![Languages](https://img.shields.io/badge/languages-6-FFCB05)
 [![Stars](https://img.shields.io/github/stars/DylanPDao/TamaPoke?style=flat&logo=github&color=yellow)](https://github.com/DylanPDao/TamaPoke/stargazers)
@@ -473,6 +473,53 @@ quietly leaning on TMs to fill the gap.
 **Gym wins train too**, which is what makes the ladder worth replaying rather than
 a checklist you tick once:
 
+### Status moves and weather (v3.20)
+
+Thirteen new moves, learned by level up and from TMs exactly as in the games
+(Pikachu gets THUNDER WAVE at 8, Bulbasaur SLEEP POWDER at 15, Geodude SANDSTORM
+at 4). They do no damage; they change the fight.
+
+| move | does | fails if |
+|---|---|---|
+| THUNDER WAVE, STUN SPORE | paralysis | the target is GROUND (THUNDER WAVE only) |
+| SLEEP POWDER, HYPNOSIS, SING | sleep | ... |
+| POISONPOWDER | poison | the target is POISON or STEEL |
+| TOXIC | bad poison: 1/16 of max HP, then 2/16, 3/16 ... up to 15/16 | the target is POISON or STEEL |
+| WILL-O-WISP | burn | the target is FIRE |
+| CONFUSE RAY | confusion | the target is already confused |
+| RAIN DANCE, SUNNY DAY, SANDSTORM, HAIL | 5 turns of weather | that weather is already up |
+
+Every status move also fails if the target already has a status, or its ability
+blocks it. Powders (SLEEP POWDER, STUN SPORE, POISONPOWDER) never touch a GRASS
+type or OVERCOAT. TOXIC's counter is kept while the creature stays in, and is
+reset when it is switched out, as in Gen 3-4. Neither AI picks a move that
+would fail; the easy one is otherwise still random.
+
+**Weather** lasts 5 turns, shows as a pill at the top of the battle screen
+(`RAIN 3`), and ends with a message.
+
+| weather | effect |
+|---|---|
+| rain | WATER x1.5, FIRE x0.5; THUNDER never misses; SOLARBEAM at half power |
+| sun | FIRE x1.5, WATER x0.5; nobody can be frozen; SOLARBEAM needs no charge; THUNDER drops to 50% accuracy |
+| sandstorm | 1/16 a turn to all but ROCK, GROUND and STEEL; ROCK types take x1.5 special defence |
+| hail | 1/16 a turn to all but ICE; BLIZZARD never misses |
+
+Abilities that now work: DRIZZLE, DROUGHT, SAND STREAM and SNOW WARNING set the
+weather on switch in; SWIFT SWIM, CHLOROPHYLL, SAND RUSH and SLUSH RUSH double
+speed in theirs; SAND VEIL and SNOW CLOAK make the holder harder to hit (x0.8);
+RAIN DISH and ICE BODY heal 1/16 a turn, HYDRATION cures a status in rain, LEAF
+GUARD blocks statuses in sun, SOLAR POWER trades 1/8 HP a turn for x1.5 special
+attack, SAND FORCE boosts ROCK/GROUND/STEEL moves in sand, OVERCOAT ignores sand,
+hail and powders, and CLOUD NINE / AIR LOCK cancel the weather while out.
+
+**Gym leaders changed with this.** Trainer movesets are built from the learnsets,
+so 52 of the 344 ladder Pokemon now carry one of the new moves (Brock's GEODUDE
+has SANDSTORM, Koga's team uses TOXIC and CONFUSE RAY). Their abilities are unchanged.
+
+LAN battles need both boards on v3.20: the link protocol is now version 5 (it
+carries the weather), and an older board is refused at the hello.
+
 ### Retiring a creature early
 
 The farewell is only *offered* at final form and three days. **RETIRE** on the
@@ -738,7 +785,7 @@ at hatch, `IV × level/100` exactly as in the real games) + **training**:
 
 ### Moves
 
-Each creature knows up to **4 moves**, from a pool of 77. Two kinds:
+Each creature knows up to **4 moves**, from a pool of 103. Two kinds:
 
 - **Level-up moves** are gated: Charizard learns FLAMETHROWER at 34, WING ATTACK
   at 36, DRAGON RAGE at 54. A hatchling starts with **only** what its species

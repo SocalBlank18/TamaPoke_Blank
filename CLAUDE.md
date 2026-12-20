@@ -1071,6 +1071,30 @@ erase a run.
 The one thing that does take them is `WIPE` (`factoryReset()` -> `prefs.clear()`),
 which is a factory reset and is meant to.
 
+### Status moves and weather (v3.20)
+
+Moves 90-102 are the status and weather moves, appended after DARK PULSE.
+`EF_AILMENT` (param 1 = TOXIC) and `EF_WEATHER` (param = the `WX_*`).
+`gen_moves.py` derives its effect names from `dex_moves.py` now, so a new `EF_`
+constant needs no second edit. Their learnset rows came from
+`tools/add_learnsets.py`, which ONLY adds rows for the moves it is given and
+asserts that no existing row changed -- re-running `fetch_pokeapi.py` instead
+would regenerate every learnset, and with it every trainer's moveset.
+
+The weather is `battleField`, battle-only like ailments: `battleFieldReset()`
+runs from `btlResetChoices()`, at all five battle starts. Read it through
+`battleWeather(a, b)`, never `battleField.weather` directly, or CLOUD NINE stops
+working on that path. Over LAN the host sends it in `LinkResult.flags` bits 5-7
+(`LINK_PROTO 5`).
+
+Both AIs ask one question, `aiPointless()`, before using a status or weather
+move -- the easy AI used to call SANDSTORM into its own sandstorm.
+
+**`SPECIES_ABILITY` is FROZEN.** A creature stores slot 1 or 2 into that row, so
+re-deriving it from newer PokeAPI data would silently change the ability of
+every creature already saved. `gen_abilities.py` re-reads the committed rows and
+only `--refreeze` rebuilds them.
+
 ### Tests
 
 ```bash
