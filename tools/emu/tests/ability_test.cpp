@@ -8,6 +8,8 @@
 #include "battle.h"
 #include "link.h"
 #include "trade.h"
+#include "trainers.h"
+#include "trainer_abilities.h"
 #include <cstddef>
 #include "ability.h"
 #include "i18n.h"
@@ -230,6 +232,38 @@ int main() {
     }
     ck(src.size() > 1000 && implSeen == AB_IMPL_COUNT - 1, "read battle.cpp and every implemented id");
     ck(missing == 0, "every ability marked implemented appears in battle.cpp");
+  }
+
+  // ================= gym leaders: the ability their game gives them =================
+  {
+    int stale = 0, slots = 0;
+    for (int r = 0; r < GYM_REGIONS; r++)
+      for (int t = 0; t < TRAINER_COUNT; t++) {
+        const Trainer &tr = TRAINER_SETS[r].list[t];
+        for (int k = 0; k < tr.count; k++) {
+          slots++;
+          if (TRAINER_ABILITIES[r][t][k].dex != tr.team[k].dex) {
+            printf("      stale: %s %s slot %d\n", TRAINER_SETS[r].region, tr.name, k);
+            stale++;
+          }
+        }
+      }
+    printf("      %d trainer Pokemon checked against the generated table\n", slots);
+    ck(slots > 300 && stale == 0, "every leader's Pokemon has an ability entry for THAT species (table not stale)");
+    const Trainer *K = TRAINER_SETS[0].list;
+    ck(trainerAbilityFor(0, 0, 1, K[0].team[1].dex) == AB_ROCK_HEAD,
+       "Brock's ONIX has ROCK HEAD, as in FireRed");
+    int agatha = 10;  // Kanto: gyms 0-7, then LORELEI, BRUNO, AGATHA
+    ck(K[agatha].team[0].dex == 94 && trainerAbilityFor(0, agatha, 0, 94) == AB_LEVITATE &&
+       abilityFor(94, 1) != AB_LEVITATE,
+       "Agatha's GENGAR has LEVITATE (its Gen 3 ability), not today's CURSED BODY");
+    ck(!TRAINER_ABILITIES_VERIFIED[4] && TRAINER_ABILITIES_VERIFIED[0] && TRAINER_ABILITIES_VERIFIED[3],
+       "Unova is flagged unverified; Kanto and Sinnoh are verified");
+    bool same = true;
+    for (int i = 0; i < 50; i++) if (trainerAbilityFor(0, 0, 1, K[0].team[1].dex) != AB_ROCK_HEAD) same = false;
+    ck(same, "fixed: the same every time, never rolled");
+    ck(trainerAbilityFor(0, 0, 1, 25) == abilityFor(25, 1),
+       "an entry whose dex does not match the roster is not trusted");
   }
 
   // ================= immunities =================

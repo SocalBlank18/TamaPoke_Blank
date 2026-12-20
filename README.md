@@ -396,8 +396,23 @@ something (`GYARADOS's INTIMIDATE!`).
   the games.
 - **Switch-in abilities** (Intimidate, Download) fire at the start of the first turn a
   creature is out, once per battle each.
-- Gym, Elite 4, Tower and wild foes have their species' abilities too, rolled at random
-  each battle.
+- **Gym leaders, the Elite 4 and champions have FIXED abilities: the ones their Pokémon
+  have in the game each ladder comes from.** In FireRed, Emerald and Platinum a trainer's
+  Pokémon always gets its species' *first* ability as that game defines it. I checked
+  this in the disassemblies: the number the game generates is always even, and the
+  ability slot is its last bit. So Brock's Geodude and Onix always have Rock Head, and
+  Agatha's Gengar has Levitate, its ability before Gen 7, not today's Cursed Body.
+  `tools/gen_trainer_abilities.py` reads each game's own species data:
+
+  | Ladder | Abilities from |
+  |---|---|
+  | Kanto | FireRed |
+  | Hoenn | Emerald |
+  | Sinnoh | Platinum |
+  | Johto | Crystal had no abilities, so its Gen 4 remake's rules, via Platinum's data |
+  | Unova, Kalos, Alola | first ability from modern data. **Not verified**, as there is no disassembly, like those rosters |
+
+  Battle Tower and wild Pokémon still roll theirs at random each battle.
 - **Steel and Poison types can't be poisoned**, from any source.
 
 What the 93 working abilities do:

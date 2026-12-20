@@ -122,8 +122,20 @@ def main():
             c = r[:1]
         chosen[p] = c
 
-    # enum: implemented first, then the display-only ones that species use
-    shown_only = sorted({a for c in chosen.values() for a in c} - impl)
+    # enum: implemented first, then the display-only ones that species use --
+    # and the ones gym leaders' Pokemon have in their own games
+    # (tools/gen_trainer_abilities.py), which can be an older ability a species
+    # has since lost (Gengar's LEVITATE).
+    trainer = set()
+    tpath = os.path.join(HERE, "trainer_abilities.txt")
+    if os.path.exists(tpath):
+        for line in open(tpath):
+            line = line.strip()
+            if line and not line.startswith("#"):
+                if line not in by_ident:
+                    sys.exit(f"trainer_abilities.txt names an unknown ability: {line}")
+                trainer.add(line)
+    shown_only = sorted(({a for c in chosen.values() for a in c} | trainer) - impl)
     order = IMPLEMENTED + shown_only
     idx = {a: i + 1 for i, a in enumerate(order)}
 

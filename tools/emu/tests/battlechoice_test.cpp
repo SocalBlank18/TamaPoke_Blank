@@ -30,6 +30,7 @@ extern Combatant btlYou, btlFoe, btlSquad[], btlFoeSquad[];
 extern uint8_t btlSquadN, btlSquadAt, btlFoeAt, btlFoeSquadN, btlMenu, btlMsgCount, btlMyAct;
 extern char btlMsg[6][40];
 extern uint16_t squadMask;
+extern uint8_t gymRegion;
 
 static int bad = 0;
 static void ck(bool ok, const char *w) { printf("%s  %s\n", ok ? "PASS" : "FAIL", w); if (!ok) bad++; }
@@ -136,6 +137,37 @@ int main() {
     ck(aiChooseMove(d, a, true) == SD, "the hard AI sets up while its target is underground");
     Combatant low = mon(50, 40, AB_NONE); low.hp = 1;
     ck(aiChooseMove(d, low, true) == TACKLE, "...and attacks when it can reach (a kill is on)");
+  }
+
+  // ===================== 0. a leader's Pokemon have FIXED abilities =====================
+  for (int i = 0; i < PARTY_SLOTS; i++) party.releaseAt(i);
+  squadMask = 0xFFFF;
+  gymRegion = 0;
+  {
+    bool fixed = true;
+    for (int k = 0; k < 12; k++) {            // twelve fresh starts against Brock
+      startTrainerBattle(0, false);
+      if (btlFoe.dex != 74 || btlFoe.ability != AB_ROCK_HEAD) fixed = false;
+      battleTap(RUN); battleTap(YES);
+    }
+    ck(fixed, "Brock's GEODUDE has ROCK HEAD every time, as in FireRed (not rolled)");
+    // ROCK HEAD is one of ONIX's two modern abilities, so a single look could
+    // pass by luck with the rule broken: eight replacements cannot (1 in 256).
+    int onixRight = 0;
+    for (int k = 0; k < 8; k++) {
+      startTrainerBattle(0, false);
+      render();
+      btlYou.hp = btlYou.maxHp; btlFoe.hp = 1;
+      for (int t = 0; t < 200 && battleOpen && btlFoe.dex == 74; t++) {
+        if (btlMsgCount) { battleTap(MSG); continue; }
+        btlYou.hp = btlYou.maxHp; if (btlFoe.hp > 1) btlFoe.hp = 1;
+        if (btlMenu != 1) { battleTap(FIGHT); continue; }
+        btlYou.moves[0] = mv("SWIFT"); battleTap(CX_(0) - 40, CY_(0));
+      }
+      if (btlFoe.dex == 95 && btlFoe.ability == AB_ROCK_HEAD) onixRight++;
+      battleTap(RUN); battleTap(YES);
+    }
+    ck(onixRight == 8, "and the ONIX he sends out next is built the same way: ROCK HEAD, 8 of 8");
   }
 
   // ===================== 2. RUN asks first =====================

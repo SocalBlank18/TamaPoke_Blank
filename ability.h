@@ -27,4 +27,10 @@
 uint8_t abilityFor(int16_t dex, uint8_t slot);
 uint8_t abilityRollSlot();                              // 1 or 2, at random
 uint8_t abilitySlotOf(int16_t dex, uint8_t ability);    // the inverse, 1 or 2
+
+// A gym leader's, Elite 4 member's or champion's Pokemon: the ability it has in
+// the game that ladder comes from (tools/gen_trainer_abilities.py), FIXED, not
+// rolled. An entry whose dex no longer matches the roster is not trusted and
+// falls back to the species' first ability.
+uint8_t trainerAbilityFor(uint8_t region, uint8_t trainer, uint8_t slot, int16_t dex);
 static inline bool abilityWorks(uint8_t ab) { return ab > AB_NONE && ab < AB_IMPL_COUNT; }

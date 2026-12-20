@@ -20,6 +20,9 @@
 #include "moves.h"
 #include "battle.h"
 #include "trainers.h"
+#include "trainer_abilities.h"
+static_assert(TA_REGIONS == GYM_REGIONS && TA_TRAINERS <= TRAINER_COUNT && TA_TEAM <= TRAINER_TEAM_MAX,
+              "trainer_abilities.h is stale: re-run tools/gen_trainer_abilities.py");
 #include "trade.h"
 #include "tower.h"
 #include "wild.h"
@@ -3549,6 +3552,15 @@ static void foeFromSpecies(Combatant &c, int16_t dex, uint8_t lvl, uint8_t iv) {
   combatantFromPet(c, foe);
 }
 
+// A leader's Pokemon: the first one and every replacement are built HERE, so
+// both get the ability that leader's Pokemon has in its own game -- fixed, the
+// same every time, never the random roll a wild or Tower Pokemon gets.
+static void btlTrainerFoe(uint8_t slot) {
+  const Trainer &t = BTL_TRAINERS[btlTrainer];
+  foeFromSpecies(btlFoe, t.team[slot].dex, t.team[slot].level, btlHard ? HARD_IV : EASY_IV);
+  btlFoe.ability = trainerAbilityFor(btlRegion, (uint8_t)btlTrainer, slot, t.team[slot].dex);
+}
+
 static void btlResetChoices() {
   btlPickDue = btlForcedPick = btlAwaitPeerPick = btlRunAsk = false;
   btlRemoteHidden[0] = btlRemoteHidden[1] = false;
@@ -3661,8 +3673,7 @@ void startTrainerBattle(uint8_t idx, bool hard) {
   btlRegion = gymRegion % GYM_REGIONS;
   btlHard = hard;
   btlFoeAt = 0;
-  const Trainer &t = TRAINERS[idx];
-  foeFromSpecies(btlFoe, t.team[0].dex, t.team[0].level, hard ? HARD_IV : EASY_IV);
+  btlTrainerFoe(0);
   btlMsgCount = 0;
   btlOver = false;
   btlWon = false;
@@ -4338,8 +4349,7 @@ static void btlDoSwap() {
   } else if (btlSwapWho == 1) {
     const Trainer &t = BTL_TRAINERS[btlTrainer];
     btlFoeAt++;
-    foeFromSpecies(btlFoe, t.team[btlFoeAt].dex, t.team[btlFoeAt].level,
-                   btlHard ? HARD_IV : EASY_IV);
+    btlTrainerFoe(btlFoeAt);
     btlHpShown[1] = btlFoe.maxHp;
     btlSyncSprite(1, btlFoe);
     btlLungeUntil[1] = btlHitUntil[1] = btlFaintUntil[1] = 0;
