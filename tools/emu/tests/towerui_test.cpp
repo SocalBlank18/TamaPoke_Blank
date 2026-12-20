@@ -20,6 +20,7 @@ void setup(); void render(); void onTap(int16_t,int16_t); void onSwipe(int); voi
 uint8_t uiCurrentScreen(); uint8_t squadCap(uint8_t,bool);
 extern const char *const SCREEN_NAME[];
 extern Pet pet; extern Combatant btlYou, btlFoe, btlSquad[], btlFoeSquad[];
+extern bool btlForcedPick;
 extern bool battleOpen, btlOver, gymOpen, gymPick, pickOpen, towerOpen, towerRun, btlTower, btlHard;
 extern uint8_t btlMsgCount, btlMenu, btlSquadN, btlFoeSquadN, towerGain;
 extern uint16_t towerWins; extern TowerFoe towerCur, towerNext;
@@ -47,6 +48,8 @@ static uint8_t landsOn(const Combatant &you, const Combatant &foe) {
 static bool fight(bool win){
   for(int taps=0;battleOpen&&taps<4000;taps++){
     if(btlMsgCount){ onTap(233,320); continue; }
+    // after a faint you choose who goes in: take the first one standing
+    if(btlForcedPick){ for(int i=0;i<btlSquadN&&btlForcedPick;i++) onTap(CELL_X(i)+40,CELL_Y(i)+20); continue; }
     if(win){ btlYou.hp=btlYou.maxHp; btlYou.ailment=AIL_NONE; if(btlFoe.hp>1) btlFoe.hp=1; }
     else { btlFoe.hp=btlFoe.maxHp; if(btlYou.hp>1) btlYou.hp=1; }
     if(btlMenu!=1){ onTap(233,CELL_Y(0)+20); continue; }
@@ -111,6 +114,7 @@ int main(){
   onTap(233,200);
   onTap(GO); ck(btlTower&&btlHard&&!towerCur.boss,"battle 8 plays hard");
   onTap(277,358);                                   // RUN
+  onTap(CELL_X(2)+80,CELL_Y(2)+22);                 // ...and YES
   ck(on("tower")&&!towerRun&&pet.towerBest==7,"running away ends the run, the record stays"); render();
 
   onTap(GO); onTap(300,366); fight(false);

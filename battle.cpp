@@ -291,6 +291,13 @@ bool battleMovesFirst(const Combatant &a, uint8_t ma,
   return random(2) == 0;               // a genuine speed tie is a coin flip
 }
 
+// ---------- semi-invulnerable ----------
+
+bool battleHidden(const Combatant &c) {
+  return !c.fainted() && c.charging && c.charging < MOVE_COUNT &&
+         MOVE_TBL[c.charging].effect == EF_CHARGE && MOVE_TBL[c.charging].param == 1;
+}
+
 // ---------- switching in ----------
 
 void battleSwitchIn(Combatant &in, Combatant &foe, TurnLog &log) {
@@ -375,6 +382,13 @@ void battleAct(Combatant &atk, Combatant &def, uint8_t mv, TurnLog &log) {
   // --- accuracy. acc 0 means it cannot miss (SWIFT, and every status move);
   // No Guard on EITHER side means nothing misses.
   bool noGuard = atk.ability == AB_NO_GUARD || def.ability == AB_NO_GUARD;
+  // Underground or in the air: nothing aimed at it lands, never-miss moves
+  // included. No Guard is the one exception, as in the games.
+  if (m.target != TG_SELF && battleHidden(def) && !noGuard) {
+    log.missed = true;
+    log.dodged = true;
+    return;
+  }
   if (m.acc && m.effect != EF_NEVER_MISS && !noGuard) {
     uint32_t acc = m.acc;
     if (atk.ability == AB_COMPOUND_EYES) acc = acc * 13 / 10;
@@ -598,6 +612,11 @@ uint8_t aiChooseMove(const Combatant &self, const Combatant &foe, bool smart) {
           self.ability != AB_SHEER_FORCE && !abilityBlocksAilment(foe.ability, m.ailment))
         sc += m.ailChance / 4;
     }
+    // A foe underground or in the air cannot be reached this turn: anything
+    // aimed at it is wasted, so a move on itself is worth more.
+    if (m.target != TG_SELF && battleHidden(foe) &&
+        self.ability != AB_NO_GUARD && foe.ability != AB_NO_GUARD)
+      sc = -1000;
     if (sc > bestScore) { bestScore = (int16_t)sc; best = mv; }
   }
   return best;

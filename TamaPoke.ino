@@ -544,7 +544,22 @@ int16_t btlPmdDex[2] = { 0, 0 };
 // in only once the player dismisses that message.
 uint32_t btlFaintUntil[2] = { 0, 0 };
 uint32_t btlEnterUntil[2] = { 0, 0 };
-int8_t btlSwapWho = -1;        // 0 = your side, 1 = the foe's, -1 = nothing due
+int8_t btlSwapWho = -1;        // 1 = the foe's replacement is due, -1 = nothing due
+// After YOUR creature faints the player chooses who goes in next, rather than
+// the squad advancing by index (which also ended fights early: a creature you
+// had switched OUT earlier sits below the index and was never counted).
+bool btlPickDue = false;       // a faint was narrated: open the pick after it
+bool btlForcedPick = false;    // the pick screen is up, and cannot be backed out of
+bool btlAwaitPeerPick = false; // LAN host: the guest's creature fainted, it is choosing
+bool btlRemoteHidden[2] = { false, false };   // LAN guest: who the host says is dug in / airborne
+bool btlRunAsk = false;        // RUN was tapped and YES/NO is up
+static void btlOpenPick();
+static bool btlChargeHides(uint8_t mv);
+static StrId btlChargeMsg(uint8_t mv);
+static bool btlYouHasReserve();
+static void btlResetChoices();
+static void btlBringInFoe(uint8_t to);
+static void btlShipResult(uint8_t yourMove, uint8_t theirMove, uint16_t hp0You, uint16_t hp0Foe);
 #define BTL_FAINT_MS 700
 #define BTL_ENTER_MS 420
 // battle menu: 0 = FIGHT/POKEMON, 1 = the moves, 2 = the switch list
@@ -600,6 +615,16 @@ int btlCellIndexAt(int16_t x, int16_t y);
 
 // Used by BOTH the move grid and the switch grid. They had a copy each of the
 // same rectangle test, which is exactly how two halves of one control drift.
+// The pick screen. Four or fewer use the move grid's cells; a squad of five or
+// six needs three rows, so they are shorter and start higher. The old screen
+// drew only the first four, so the 5th and 6th could never be sent out.
+#define BTL_PICK6_Y 258
+#define BTL_PICK6_H 38
+#define BTL_PICK6_GAP 4
+static inline bool btlCellHit(int i, int16_t x, int16_t y);
+static void btlPickRect(uint8_t i, int &x, int &y, int &w, int &h);
+static bool btlPickHit(uint8_t i, int16_t px, int16_t py);
+
 static inline bool btlCellHit(int i, int16_t x, int16_t y) {
   return x >= BTL_HIT_X0(i) && x <= BTL_HIT_X1(i) &&
          y >= BTL_HIT_Y0(i) && y <= BTL_HIT_Y1(i);
@@ -3473,12 +3498,25 @@ static void btlNarrateAbilities(const Combatant &actor, const Combatant &target,
              abilityName(lg.abil[i]));
 }
 
+// DIG and FLY say where they went; other wind-up moves just say their name.
+static bool btlChargeHides(uint8_t mv) {
+  return mv && mv < MOVE_COUNT && MOVE_TBL[mv].effect == EF_CHARGE && MOVE_TBL[mv].param == 1;
+}
+static StrId btlChargeMsg(uint8_t mv) {
+  return MOVE_TBL[mv].type == T_GROUND ? S_BTL_DIG : S_BTL_FLY;
+}
+
 static void btlNarrate(const Combatant &actor, const Combatant &target, const TurnLog &lg) {
   if (lg.skipped) { btlNarrateAbilities(actor, target, lg); return; }   // Truant
   btlSfxFor(lg);
   if (lg.hurtSelf) { btlSay(T(S_BTL_HURTSELF)); return; }
-  if (lg.charged) { btlSay(T(S_BTL_USED), actor.name, MOVE_TBL[lg.move].name); return; }
+  if (lg.charged) {
+    if (btlChargeHides(lg.move)) btlSay(T(btlChargeMsg(lg.move)), actor.name);
+    else btlSay(T(S_BTL_USED), actor.name, MOVE_TBL[lg.move].name);
+    return;
+  }
   if (lg.move) btlSay(T(S_BTL_USED), actor.name, MOVE_TBL[lg.move].name);
+  if (lg.dodged) { btlSay(T(S_BTL_DODGE), target.name); return; }
   if (lg.missed) { btlSay(T(S_BTL_MISS), actor.name); return; }
   if (lg.immune) {
     // an ability that swallowed the move names itself instead of "no effect"
@@ -3509,6 +3547,24 @@ static void foeFromSpecies(Combatant &c, int16_t dex, uint8_t lvl, uint8_t iv) {
   foe.ageMinutes = (uint32_t)(lvl ? lvl - 1 : 0) * MINUTES_PER_LEVEL;
   foe.relearnFromLevel();
   combatantFromPet(c, foe);
+}
+
+static void btlResetChoices() {
+  btlPickDue = btlForcedPick = btlAwaitPeerPick = btlRunAsk = false;
+  btlRemoteHidden[0] = btlRemoteHidden[1] = false;
+}
+
+// Is anybody besides the one out there still standing? The ONE answer for
+// "does this side carry on", on both sides -- the index was not it.
+static bool btlYouHasReserve() {
+  for (uint8_t i = 0; i < btlSquadN; i++)
+    if (i != btlSquadAt && !btlSquad[i].fainted()) return true;
+  return false;
+}
+static bool btlFoeHasReserve() {
+  for (uint8_t i = 0; i < btlFoeSquadN; i++)
+    if (i != btlFoeAt && !btlFoeSquad[i].fainted()) return true;
+  return false;
 }
 
 // Your side: the live pet first, then the banked party.
@@ -3576,6 +3632,7 @@ void startLinkBattle() {
   btlMenu = 0;
   btlWinUntil = 0;
   btlSwapWho = -1;
+  btlResetChoices();
   btlFaintUntil[0] = btlFaintUntil[1] = 0;
   btlEnterUntil[0] = btlEnterUntil[1] = 0;
   btlHpShown[0] = btlYou.maxHp;
@@ -3612,6 +3669,7 @@ void startTrainerBattle(uint8_t idx, bool hard) {
   btlMenu = 0;
   btlWinUntil = 0;
   btlSwapWho = -1;
+  btlResetChoices();
   btlFaintUntil[0] = btlFaintUntil[1] = 0;
   btlEnterUntil[0] = btlEnterUntil[1] = 0;
   btlHpShown[0] = btlYou.maxHp;
@@ -3644,6 +3702,7 @@ void startBattle(int16_t dex, uint8_t lvl) {
   btlMenu = 0;
   btlWinUntil = 0;
   btlSwapWho = -1;
+  btlResetChoices();
   btlFaintUntil[0] = btlFaintUntil[1] = 0;
   btlEnterUntil[0] = btlEnterUntil[1] = 0;
   btlHpShown[0] = btlYou.maxHp;
@@ -3690,13 +3749,23 @@ static void btlApplyResult() {
   btlFoe.ailment = r.hostAil;
 
   btlMsgCount = 0;
-  if (r.hostMove) btlSay(T(S_BTL_USED), btlFoe.name, MOVE_TBL[r.hostMove].name);
-  if (r.guestMove) btlSay(T(S_BTL_USED), btlYou.name, MOVE_TBL[r.guestMove].name);
+  btlRemoteHidden[1] = (r.flags & 0x08) != 0;
+  btlRemoteHidden[0] = (r.flags & 0x10) != 0;
+  if (r.hostMove) {
+    if (btlRemoteHidden[1] && btlChargeHides(r.hostMove)) btlSay(T(btlChargeMsg(r.hostMove)), btlFoe.name);
+    else btlSay(T(S_BTL_USED), btlFoe.name, MOVE_TBL[r.hostMove].name);
+  }
+  if (r.guestMove) {
+    if (btlRemoteHidden[0] && btlChargeHides(r.guestMove)) btlSay(T(btlChargeMsg(r.guestMove)), btlYou.name);
+    else btlSay(T(S_BTL_USED), btlYou.name, MOVE_TBL[r.guestMove].name);
+  }
   if (r.guestDmg) { btlHitUntil[0] = now + BTL_HIT_MS; sfxPlay(SFX_HIT); }
   if (r.hostDmg) { btlHitUntil[1] = now + BTL_HIT_MS; sfxPlay(SFX_HIT); }
   if (btlYou.fainted()) {
     btlFaintUntil[0] = now + BTL_FAINT_MS;
     btlSay(T(S_BTL_FAINT), btlYou.name);
+    // the host waits for us to choose; the pick opens once this is read
+    if (btlYouHasReserve()) btlPickDue = true;
   }
   if (btlFoe.fainted()) {
     btlFaintUntil[1] = now + BTL_FAINT_MS;
@@ -3722,10 +3791,29 @@ static void btlLinkPoll() {
   }
 
   if (btlLinkHost) {
+    // The guest's creature fainted: its next act is its choice of replacement,
+    // brought in for free and answered with a result like any other turn. A
+    // bad or stale one falls back to the next creature standing, so a fight
+    // can never stall here.
+    if (btlAwaitPeerPick) {
+      if (lan.hasPeerAct() && !btlMsgCount && !btlOver) {
+        uint8_t act = lan.pendingAct;
+        uint8_t to = LINK_ACT_IS_SWITCH(act) ? LINK_ACT_SLOT(act) : 0xFF;
+        if (to >= btlFoeSquadN || to == btlFoeAt || btlFoeSquad[to].fainted()) {
+          to = 0xFF;
+          for (uint8_t i = 0; i < btlFoeSquadN && to == 0xFF; i++)
+            if (i != btlFoeAt && !btlFoeSquad[i].fainted()) to = i;
+        }
+        btlAwaitPeerPick = false;
+        if (to != 0xFF) btlBringInFoe(to);
+        btlShipResult(0, 0, btlYou.hp, btlFoe.hp);
+      }
+      return;
+    }
     // Our own action was latched when it was tapped; theirs arrives whenever
     // the radio manages it. Whichever is second sets the turn going.
     if (btlMyAct && lan.hasPeerAct() && !btlOver && !btlMsgCount &&
-        btlSwapWho < 0) {
+        btlSwapWho < 0 && !btlPickDue && !btlForcedPick) {
       uint8_t act = btlMyAct;
       btlMyAct = 0;
       if (LINK_ACT_IS_SWITCH(act)) btlSwitchTo(LINK_ACT_SLOT(act));
@@ -3755,6 +3843,8 @@ static void btlShipResult(uint8_t yourMove, uint8_t theirMove,
   r.guestDmg = (hp0Foe > btlFoe.hp) ? hp0Foe - btlFoe.hp : 0;
   r.hostIdx = btlSquadAt; r.guestIdx = btlFoeAt;
   if (btlYou.fainted() || btlFoe.fainted()) r.flags |= 0x04;
+  if (battleHidden(btlYou)) r.flags |= 0x08;   // host's creature dug in / airborne
+  if (battleHidden(btlFoe)) r.flags |= 0x10;   // the guest's
   lan.sendResult((const uint8_t *)&r, (uint8_t)sizeof(r));
 }
 
@@ -3828,24 +3918,28 @@ static void btlResolve(uint8_t yourMove) {
   // Someone went down. The replacement is NOT swapped in here -- that made the
   // change instant and read as a jump cut. Flag it, let the sprite drop out of
   // frame, and swap when the player dismisses the message.
-  if (btlFoe.fainted() && (btlLink || btlTower) && btlFoeAt + 1 < btlFoeSquadN) {
-    btlFaintUntil[1] = millis() + BTL_FAINT_MS;
-    btlSwapWho = 1;
-    return;
-  }
-  if (btlFoe.fainted() && btlTrainer >= 0 && btlFoeAt + 1 < BTL_TRAINERS[btlTrainer].count) {
-    btlFaintUntil[1] = millis() + BTL_FAINT_MS;
-    btlSwapWho = 1;
-    return;
-  }
-  if (btlYou.fainted() && btlSquadAt + 1 < btlSquadN) {
-    btlFaintUntil[0] = millis() + BTL_FAINT_MS;
-    btlSwapWho = 0;
+  // A trainer's team only ever comes out in order; a linked player's or the
+  // Tower's can have been switched around, so those ask who is still standing.
+  bool foeCarriesOn = btlFoe.fainted() &&
+      ((btlLink || btlTower) ? btlFoeHasReserve()
+                             : (btlTrainer >= 0 && btlFoeAt + 1 < BTL_TRAINERS[btlTrainer].count));
+  bool youCarryOn = btlYou.fainted() && btlYouHasReserve();
+  bool youAreOut = btlYou.fainted() && !youCarryOn;
+  if (!youAreOut && (foeCarriesOn || youCarryOn)) {
+    if (foeCarriesOn) {
+      btlFaintUntil[1] = millis() + BTL_FAINT_MS;
+      if (btlLink) btlAwaitPeerPick = true;   // the other player chooses, over the air
+      else btlSwapWho = 1;
+    }
+    if (youCarryOn) {
+      btlFaintUntil[0] = millis() + BTL_FAINT_MS;
+      btlPickDue = true;                      // you choose, once the narration is read
+    }
     return;
   }
   if (btlFoe.fainted() || btlYou.fainted()) {
     btlOver = true;
-    btlWon = btlFoe.fainted();
+    btlWon = btlFoe.fainted() && !foeCarriesOn;
     btlNewBadge = false;
     btlTrainGain = 0;
     if (btlWon && btlTrainer >= 0 && !pet.hasBadge(btlRegion, btlTrainer, btlHard)) {
@@ -3923,9 +4017,13 @@ static void btlSide(int tx, int ty, int sx, int sy, const Combatant &c, uint8_t 
   if (now < btlFaintUntil[who]) {          // sinks out of frame as it faints
     uint32_t left = btlFaintUntil[who] - now;
     oy += (int)((BTL_FAINT_MS - left) * 70 / BTL_FAINT_MS);
-  } else if (c.fainted() && btlSwapWho == (int8_t)who) {
+  } else if (c.fainted() && (who ? (btlSwapWho == 1 || btlAwaitPeerPick)
+                                  : (btlPickDue || btlForcedPick))) {
     return;                                // gone, waiting to be replaced
   }
+  // underground or up in the air: off the screen until it strikes
+  bool hidden = (btlLink && !btlLinkHost) ? btlRemoteHidden[who] : battleHidden(c);
+  if (hidden && now >= btlLungeUntil[who]) return;
   if (now < btlEnterUntil[who]) {          // and the next one rises into place
     uint32_t left = btlEnterUntil[who] - now;
     oy += (int)(left * 70 / BTL_ENTER_MS);
@@ -4062,6 +4160,8 @@ void renderWin() {
 
 void renderBattle() {
   if (btlWinUntil) { renderWin(); return; }
+  // a pick that is due with nothing left to read opens by itself
+  if (btlPickDue && !btlMsgCount && btlSwapWho < 0 && !btlOver) btlOpenPick();
   btlEaseBars();
   gfx->fillScreen(RGB565_BLACK);
   drawBattleBack();
@@ -4077,8 +4177,8 @@ void renderBattle() {
   // Waiting on the other device. Without this the screen is identical to the
   // one where it is your turn, so a tap that has been sent and a tap that was
   // never registered look exactly the same.
-  bool lanWait = btlLink && !btlOver &&
-                 (btlLinkHost ? (btlMyAct && !lan.hasPeerAct())
+  bool lanWait = btlLink && !btlOver && !btlForcedPick &&
+                 (btlLinkHost ? (btlAwaitPeerPick || (btlMyAct && !lan.hasPeerAct()))
                               : (lan.state == LINK_WAITING));
   if (lanWait && !btlMsgCount) {
     gfx->fillRoundRect(BTL_GRID_X, BTL_GRID_Y, 328, BTL_CELL_H * 2 + 8, 12, UI_WHITE);
@@ -4100,6 +4200,24 @@ void renderBattle() {
     gfx->setTextColor(UI_TRACK);
     gfx->setCursor(CX - 30, BTL_GRID_Y + 84);
     gfx->print("tap...");
+  } else if (btlRunAsk) {
+    const char *q = T(S_BTL_RUN_ASK);
+    gfx->fillRoundRect(BTL_GRID_X, BTL_GRID_Y, 328, BTL_CELL_H, 10, UI_WHITE);
+    gfx->drawRoundRect(BTL_GRID_X, BTL_GRID_Y, 328, BTL_CELL_H, 10, UI_INK);
+    gfx->setTextColor(UI_INK);
+    gfx->setTextSize(2);
+    gfx->setCursor(CX - (int)strlen(q) * 6, BTL_GRID_Y + 14);
+    gfx->print(q);
+    const char *yn[2] = { T(S_YES), T(S_NO) };
+    for (int i = 0; i < 2; i++) {
+      int x = BTL_CELL_X(i + 2), y = BTL_CELL_Y(i + 2);
+      gfx->fillRoundRect(x, y, BTL_CELL_W, BTL_CELL_H, 10, i ? UI_BG_DAY : UI_BAR_BAD);
+      gfx->drawRoundRect(x, y, BTL_CELL_W, BTL_CELL_H, 10, UI_INK);
+      gfx->setTextColor(i ? UI_INK : UI_WHITE);
+      gfx->setTextSize(2);
+      gfx->setCursor(x + (BTL_CELL_W - (int)strlen(yn[i]) * 12) / 2, y + 14);
+      gfx->print(yn[i]);
+    }
   } else if (btlMenu == 0) {
     // FIGHT across the top, then POKEMON and RUN side by side. Three full-width
     // rows do not fit: the panel is round, and at that depth the chord is only
@@ -4137,21 +4255,34 @@ void renderBattle() {
       gfx->print(low[i]);
     }
   } else if (btlMenu == 2) {
-    drawBtlBack();
+    // After a faint there is no BACK: somebody has to go in.
+    if (btlForcedPick) {
+      const char *t = T(S_BTL_PICK);
+      int fx, fy, fw, fh;
+      btlPickRect(0, fx, fy, fw, fh);
+      int ty = fy - 12;
+      gfx->setTextColor(UI_INK);
+      gfx->setTextSize(1);
+      gfx->setCursor(CX - (int)strlen(t) * 3, ty);
+      gfx->print(t);
+    } else {
+      drawBtlBack();
+    }
     // who to bring on instead; the current one and anything fainted is inert
-    for (uint8_t i = 0; i < btlSquadN && i < 4; i++) {
-      int x = BTL_CELL_X(i), y = BTL_CELL_Y(i);
+    for (uint8_t i = 0; i < btlSquadN; i++) {
+      int x, y, w, h;
+      btlPickRect(i, x, y, w, h);
       const Combatant &m = (i == btlSquadAt) ? btlYou : btlSquad[i];
       bool usable = (i != btlSquadAt) && !m.fainted();
-      gfx->fillRoundRect(x, y, BTL_CELL_W, BTL_CELL_H, 10, usable ? UI_BG_DAY : UI_TRACK);
-      gfx->drawRoundRect(x, y, BTL_CELL_W, BTL_CELL_H, 10, usable ? UI_INK : 0x8410);
+      gfx->fillRoundRect(x, y, w, h, 10, usable ? UI_BG_DAY : UI_TRACK);
+      gfx->drawRoundRect(x, y, w, h, 10, usable ? UI_INK : 0x8410);
       gfx->setTextColor(usable ? UI_INK : 0x8410);
       gfx->setTextSize(1);
-      gfx->setCursor(x + 10, y + 10);
+      gfx->setCursor(x + 10, y + (h > 40 ? 10 : 7));
       gfx->print(m.name);
       char hp[20];
       snprintf(hp, sizeof(hp), "%u/%u", m.hp, m.maxHp);
-      gfx->setCursor(x + 10, y + 28);
+      gfx->setCursor(x + 10, y + (h > 40 ? 28 : 23));
       gfx->print(hp);
     }
   } else {
@@ -4181,6 +4312,13 @@ void renderBattle() {
   gfx->flush();
 }
 
+// Your creature fainted and somebody else is still standing: choose.
+static void btlOpenPick() {
+  btlPickDue = false;
+  btlForcedPick = true;
+  btlMenu = 2;
+}
+
 // Brings on the flagged replacement and starts its entrance.
 static void btlDoSwap() {
   uint32_t now = millis();
@@ -4207,24 +4345,14 @@ static void btlDoSwap() {
     btlLungeUntil[1] = btlHitUntil[1] = btlFaintUntil[1] = 0;
     btlEnterUntil[1] = now + BTL_ENTER_MS;
     btlSay(T(S_BTL_SENDS), t.name, btlFoe.name);
-  } else if (btlSwapWho == 0) {
-    btlSquad[btlSquadAt] = btlYou;     // remember how battered it was
-    btlSquadAt++;
-    btlYou = btlSquad[btlSquadAt];
-    btlHpShown[0] = btlYou.hp;
-    btlSyncSprite(0, btlYou);
-    btlLungeUntil[0] = btlHitUntil[0] = btlFaintUntil[0] = 0;
-    btlEnterUntil[0] = now + BTL_ENTER_MS;
-    btlSay(T(S_BTL_GO), btlYou.name);
   }
   btlSwapWho = -1;
 }
 
-// Switching spends your turn: the opponent still acts. That is what stops it
-// being a free look at the matchup every round.
-static void btlSwitchTo(uint8_t i) {
-  if (i >= btlSquadN || i == btlSquadAt) return;
-  btlSquad[btlSquadAt] = btlYou;
+// Puts squad member i out in front. Shared by a voluntary switch and the
+// choice after a faint, so the two cannot drift apart.
+static void btlBringIn(uint8_t i) {
+  btlSquad[btlSquadAt] = btlYou;     // remember how battered it was
   btlSquadAt = i;
   btlYou = btlSquad[i];
   btlHpShown[0] = btlYou.hp;
@@ -4233,7 +4361,44 @@ static void btlSwitchTo(uint8_t i) {
   btlEnterUntil[0] = millis() + BTL_ENTER_MS;
   btlMenu = 0;
   btlSay(T(S_BTL_GO), btlYou.name);
+}
+
+// Switching spends your turn: the opponent still acts. That is what stops it
+// being a free look at the matchup every round.
+static void btlSwitchTo(uint8_t i) {
+  if (i >= btlSquadN || i == btlSquadAt) return;
+  btlBringIn(i);
   btlResolve(0);          // move 0 = no attack, so only the foe acts
+}
+
+// The foe's side over LAN: the guest's choice, brought in on the host.
+static void btlBringInFoe(uint8_t to) {
+  btlFoeSquad[btlFoeAt] = btlFoe;
+  btlFoeAt = to;
+  btlFoe = btlFoeSquad[to];
+  btlHpShown[1] = btlFoe.hp;
+  btlSyncSprite(1, btlFoe);
+  btlLungeUntil[1] = btlHitUntil[1] = btlFaintUntil[1] = 0;
+  btlEnterUntil[1] = millis() + BTL_ENTER_MS;
+  btlSay(T(S_BTL_SENDS), lan.peerName, btlFoe.name);
+}
+
+static void btlPickRect(uint8_t i, int &x, int &y, int &w, int &h) {
+  x = BTL_CELL_X(i); w = BTL_CELL_W;
+  if (btlSquadN <= 4) { y = BTL_CELL_Y(i); h = BTL_CELL_H; return; }
+  // After a faint there is no BACK below, so the rows drop 10 px and the title
+  // above them lands on the light band instead of the dark scenery.
+  y = BTL_PICK6_Y + (btlForcedPick ? 10 : 0) + (i / 2) * (BTL_PICK6_H + BTL_PICK6_GAP);
+  h = BTL_PICK6_H;
+}
+
+// Padded to the middle of each gap, so the rows tile with no dead pixels.
+static bool btlPickHit(uint8_t i, int16_t px, int16_t py) {
+  if (btlSquadN <= 4) return btlCellHit(i, px, py);
+  int x, y, w, h;
+  btlPickRect(i, x, y, w, h);
+  const int pad = BTL_PICK6_GAP / 2;
+  return px >= x - 4 && px < x + w + 4 && py >= y - pad && py < y + h + pad;
 }
 
 int btlCellIndexAt(int16_t x, int16_t y) {
@@ -4296,8 +4461,16 @@ void battleTap(int16_t x, int16_t y) {
       btlWild = false;
       return;
     }
-    if (btlSwapWho >= 0) btlDoSwap();   // the replacement arrives on this beat
+    if (btlSwapWho >= 0) { btlDoSwap(); return; }   // the foe's replacement first
+    if (btlPickDue) btlOpenPick();                  // then yours, your choice
     return;
+  }
+  if (btlRunAsk) {
+    // YES is on the LEFT and NO sits exactly where RUN was, so a double tap on
+    // RUN lands on NO instead of throwing the fight away.
+    if (btlCellHit(2, x, y)) { btlRunAsk = false; btlRun(); return; }
+    if (btlCellHit(3, x, y)) { btlRunAsk = false; sfxPlay(SFX_TAP); return; }
+    return;                      // anything else: the question stays up
   }
   if (btlMenu == 0) {
     if (btlWild) {
@@ -4311,16 +4484,26 @@ void battleTap(int16_t x, int16_t y) {
       return;
     }
     if (btlCellHit(2, x, y)) { sfxPlay(SFX_TAP); btlMenu = 2; return; }
-    if (btlCellHit(3, x, y)) { btlRun(); return; }
+    if (btlCellHit(3, x, y)) { sfxPlay(SFX_TAP); btlRunAsk = true; return; }
     return;
   }
   if (btlMenu == 2) {
-    if (btlBackTap(x, y)) return;
-    for (uint8_t i = 0; i < btlSquadN && i < 4; i++) {
-      if (!btlCellHit(i, x, y)) continue;
+    if (!btlForcedPick && btlBackTap(x, y)) return;
+    for (uint8_t i = 0; i < btlSquadN; i++) {
+      if (!btlPickHit(i, x, y)) continue;
       const Combatant &m = (i == btlSquadAt) ? btlYou : btlSquad[i];
       if (i == btlSquadAt || m.fainted()) { sfxPlay(SFX_DENY); return; }
       sfxPlay(SFX_TAP);
+      if (btlForcedPick) {
+        // A replacement after a faint is free: it does not spend a turn.
+        btlForcedPick = false;
+        btlMenu = 0;
+        // The guest tells the host, which brings it in and answers with the
+        // result -- one act, one result, like any other exchange.
+        if (btlLink && !btlLinkHost) { lan.sendAct(LINK_ACT_SWITCH_TO(i)); return; }
+        btlBringIn(i);
+        return;
+      }
       if (btlLink && !btlLinkHost) {
         // The guest asks; it never switches on its own. A switch rides the same
         // message as a move, so the host spends the turn on it exactly as it
@@ -4338,6 +4521,7 @@ void battleTap(int16_t x, int16_t y) {
       btlSwitchTo(i);
       return;
     }
+    if (btlForcedPick) return;   // a miss does nothing: there is no backing out
     btlMenu = 0;      // anywhere else backs out
     return;
   }
@@ -5313,6 +5497,7 @@ void startTowerBattle() {
   btlMenu = 0;
   btlWinUntil = 0;
   btlSwapWho = -1;
+  btlResetChoices();
   btlFaintUntil[0] = btlFaintUntil[1] = 0;
   btlEnterUntil[0] = btlEnterUntil[1] = 0;
   btlLungeUntil[0] = btlLungeUntil[1] = 0;
@@ -5471,6 +5656,7 @@ void startWildBattle(bool spend) {
   btlMenu = 0;
   btlWinUntil = 0;
   btlSwapWho = -1;
+  btlResetChoices();
   btlTrainGain = 0;
   btlFaintUntil[0] = btlFaintUntil[1] = 0;
   btlEnterUntil[0] = btlEnterUntil[1] = 0;

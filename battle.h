@@ -54,6 +54,7 @@ struct TurnLog {
   bool skipped = false;    // asleep, frozen, fully paralysed or recharging
   bool hurtSelf = false;   // confusion
   bool charged = false;    // spent the turn winding up
+  bool dodged = false;     // missed because the target was underground / in the air
   bool healed = false;
   bool targetFainted = false;
   // Abilities that visibly did something, in order, so the UI can name them:
@@ -81,6 +82,11 @@ void battleAct(Combatant &atk, Combatant &def, uint8_t mv, TurnLog &log);
 // Burn and poison chip damage, applied to one creature after both have acted,
 // and the end-of-turn abilities (Speed Boost, Shed Skin, Poison Heal).
 void battleEndTurn(Combatant &c, TurnLog &log);
+
+// DIG and FLY: while one is winding up, its user is underground or in the air
+// and the other side's moves cannot reach it (`param 1` on an EF_CHARGE move in
+// moves.h). One answer for the turn, the AI and the screen.
+bool battleHidden(const Combatant &c);
 
 // Switch-in abilities (Intimidate, Download). Fires once per creature, the
 // first time it is called for it -- so the turn code calls it for both sides at

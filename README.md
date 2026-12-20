@@ -66,6 +66,19 @@ region's answer, so it cannot be flipped to farm a legendary.
 Turn- and move-based, with the real type chart, ailments and STAB. Real Game Boy
 battle music plays throughout.
 
+- **When one of yours faints, you choose who goes in next**, from everyone still
+  standing (all six, if you brought six). Sending a replacement in after a faint
+  is free, so the foe doesn't get a move. Switching by choice with POKEMON still
+  costs your turn. In a LAN battle the other player chooses their own
+  replacement too.
+- **RUN asks first** ("Run from the battle?"). YES is on the left; NO sits exactly
+  where RUN was, so tapping RUN twice by accident keeps you in the fight.
+- **DIG and FLY take their user out of reach.** On the first turn it burrows
+  underground or flies up, disappears from the screen, and every move aimed at
+  it misses, never-miss moves like SWIFT included. Moves it uses on itself still
+  work. It strikes on the second turn. No Guard is the exception and still hits
+  it, as in the games. SOLAR BEAM also takes two turns but stays in reach.
+
 ### Five regions
 
 | Pick a ladder | Johto's gyms | LAN battle |
